@@ -1,0 +1,643 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Copy,
+  MessageSquarePlus,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Square,
+} from "lucide-react";
+import { Avatar } from "@/components/ui/avatar";
+import { useAuthUser } from "@/components/auth/auth-user-provider";
+import { chatSuggestions, type ChatMessage } from "@/lib/data/content";
+import { tools } from "@/lib/data/tools";
+import { chatModels, DEFAULT_MODEL_ID, type ChatModelId } from "@/lib/ai/models";
+import { ChatRequestError, streamChat } from "@/lib/ai/stream-client";
+import { cn } from "@/lib/utils";
+
+const GREETING =
+  "Halo. Saya SakuMind, asisten AI Anda. Saya bisa membantu menulis, belajar, dan menyelesaikan tugas sehari-hari. Mau mulai dari apa?";
+const DEFAULT_TITLE = "Percakapan baru";
+
+type Conversation = {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+};
+
+type ChatStatus = "idle" | "waiting" | "streaming";
+
+function createConversation(id: string): Conversation {
+  return {
+    id,
+    title: DEFAULT_TITLE,
+    messages: [{ id: `${id}-greeting`, role: "assistant", content: GREETING }],
+  };
+}
+
+function deriveTitle(text: string) {
+  const single = text.replace(/\s+/g, " ").trim();
+  if (single.length <= 42) return single;
+  return `${single.slice(0, 42).trim()}…`;
+}
+
+let messageSequence = 0;
+function nextMessageId(prefix: string) {
+  messageSequence += 1;
+  return `${prefix}-${messageSequence}`;
+}
+
+function approximateTokens(messages: ChatMessage[]) {
+  const chars = messages.reduce((total, message) => total + message.content.length, 0);
+  return Math.round(chars / 4);
+}
+
+export function ChatWorkspace() {
+  const { user } = useAuthUser();
+  const [conversations, setConversations] = useState<Conversation[]>(() => [
+    createConversation("conversation-initial"),
+  ]);
+  const [activeId, setActiveId] = useState("conversation-initial");
+  const [input, setInput] = useState("");
+  const [status, setStatus] = useState<ChatStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [model, setModel] = useState<ChatModelId>(DEFAULT_MODEL_ID);
+  const [search, setSearch] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const pendingRef = useRef<{ conversationId: string; assistantId: string } | null>(null);
+
+  const active = conversations.find((item) => item.id === activeId) ?? conversations[0];
+  const messages = active.messages;
+  const busy = status !== "idle";
+  const showSuggestions = messages.length === 1;
+
+  const lastAssistantId = (() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === "assistant") return messages[index].id;
+    }
+    return null;
+  })();
+
+  const approxTokens = approximateTokens(messages);
+  const contextPercent = Math.min(100, (approxTokens / 128000) * 100);
+  const contextLabel =
+    contextPercent > 0 && contextPercent < 0.1
+      ? "<0,1%"
+      : `${contextPercent.toFixed(1).replace(".", ",")}%`;
+  const modelLabel = chatModels.find((item) => item.id === model)?.label ?? "Saku-1";
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+  }, [messages, status]);
+
+  function updateConversation(id: string, updater: (conversation: Conversation) => Conversation) {
+    setConversations((current) =>
+      current.map((conversation) => (conversation.id === id ? updater(conversation) : conversation)),
+    );
+  }
+
+  function appendDelta(conversationId: string, assistantId: string, text: string) {
+    updateConversation(conversationId, (conversation) => ({
+      ...conversation,
+      messages: conversation.messages.map((message) =>
+        message.id === assistantId ? { ...message, content: message.content + text } : message,
+      ),
+    }));
+  }
+
+  function removeEmptyAssistant(conversationId: string, assistantId: string) {
+    updateConversation(conversationId, (conversation) => ({
+      ...conversation,
+      messages: conversation.messages.filter(
+        (message) => !(message.id === assistantId && message.content.trim() === ""),
+      ),
+    }));
+  }
+
+  function abortStream() {
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStatus("idle");
+    if (pending) removeEmptyAssistant(pending.conversationId, pending.assistantId);
+  }
+
+  async function run(
+    conversationId: string,
+    history: ChatMessage[],
+    assistantId: string,
+  ) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    pendingRef.current = { conversationId, assistantId };
+    setError(null);
+    setStatus("waiting");
+
+    try {
+      await streamChat({
+        messages: history.map(({ role, content }) => ({ role, content })),
+        model,
+        signal: controller.signal,
+        onDelta: (text) => {
+          setStatus((current) => (current === "waiting" ? "streaming" : current));
+          appendDelta(conversationId, assistantId, text);
+        },
+      });
+      setStatus("idle");
+    } catch (caught) {
+      if (controller.signal.aborted) {
+        setStatus("idle");
+        return;
+      }
+      setError(
+        caught instanceof ChatRequestError
+          ? caught.message
+          : "Terjadi kesalahan saat menghubungi AI. Coba lagi.",
+      );
+      setStatus("idle");
+      removeEmptyAssistant(conversationId, assistantId);
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      if (pendingRef.current?.assistantId === assistantId) pendingRef.current = null;
+    }
+  }
+
+  function send(text: string) {
+    const value = text.trim();
+    if (!value || busy || !active) return;
+
+    const conversationId = active.id;
+    const userMessage: ChatMessage = {
+      id: nextMessageId("user"),
+      role: "user",
+      content: value,
+    };
+    const assistantId = nextMessageId("assistant");
+    const history = [...active.messages, userMessage];
+    const nextTitle = active.title === DEFAULT_TITLE ? deriveTitle(value) : active.title;
+
+    setConversations((current) =>
+      current.map((conversation) =>
+        conversation.id === conversationId
+          ? {
+              ...conversation,
+              title: nextTitle,
+              messages: [
+                ...history,
+                { id: assistantId, role: "assistant", content: "" },
+              ],
+            }
+          : conversation,
+      ),
+    );
+    setInput("");
+    void run(conversationId, history, assistantId);
+  }
+
+  function stop() {
+    abortStream();
+  }
+
+  function regenerate() {
+    if (busy || !active) return;
+
+    let lastUserIndex = -1;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === "user") {
+        lastUserIndex = index;
+        break;
+      }
+    }
+    if (lastUserIndex === -1) return;
+
+    const history = messages.slice(0, lastUserIndex + 1);
+    const assistantId = nextMessageId("assistant");
+
+    updateConversation(active.id, (conversation) => ({
+      ...conversation,
+      messages: [...history, { id: assistantId, role: "assistant", content: "" }],
+    }));
+    void run(active.id, history, assistantId);
+  }
+
+  function startNewChat() {
+    abortStream();
+    const fresh = createConversation(nextMessageId("conversation"));
+    setConversations((current) => [fresh, ...current]);
+    setActiveId(fresh.id);
+    setInput("");
+    setError(null);
+    inputRef.current?.focus();
+  }
+
+  function selectConversation(id: string) {
+    if (id === active.id) return;
+    abortStream();
+    setActiveId(id);
+    setInput("");
+    setError(null);
+  }
+
+  async function copyMessage(message: ChatMessage) {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopiedId(message.id);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      setCopiedId(null);
+    }
+  }
+
+  const filteredConversations = conversations.filter((conversation) =>
+    conversation.title.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  const statusLabel =
+    status === "waiting"
+      ? "menyiapkan jawaban"
+      : status === "streaming"
+        ? "menulis jawaban"
+        : "siap membantu";
+
+  return (
+    <div className="grid h-full min-h-0 gap-3 xl:grid-cols-[236px_minmax(0,1fr)] 2xl:grid-cols-[236px_minmax(0,1fr)_292px]">
+      <aside className="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-surface/60 xl:flex">
+        <div className="space-y-2.5 border-b border-white/[0.06] p-3">
+          <button
+            type="button"
+            onClick={startNewChat}
+            className="flex h-9 w-full items-center gap-2 rounded-xl bg-linear-to-b from-violet-500 to-violet-700 px-3 text-[12px] font-medium text-white shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset,0_8px_20px_-12px_rgba(139,92,246,0.9)] transition-all hover:from-violet-400 hover:to-violet-600"
+          >
+            <Plus className="size-3.5" />
+            Chat baru
+          </button>
+          <div className="flex h-8 items-center gap-2 rounded-lg border border-white/[0.07] bg-white/[0.025] px-2.5 text-[10.5px] text-faint">
+            <Search className="size-3" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Cari percakapan"
+              className="min-w-0 flex-1 bg-transparent text-[10.5px] text-ink outline-none placeholder:text-faint"
+              aria-label="Cari percakapan"
+            />
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <p className="px-2 py-1.5 text-[9px] font-medium tracking-[0.13em] text-faint uppercase">
+            Percakapan
+          </p>
+          <div className="space-y-0.5">
+            {filteredConversations.map((conversation) => (
+              <button
+                key={conversation.id}
+                type="button"
+                onClick={() => selectConversation(conversation.id)}
+                className={cn(
+                  "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
+                  conversation.id === active.id
+                    ? "bg-white/[0.06]"
+                    : "hover:bg-white/[0.035]",
+                )}
+              >
+                <MessageSquarePlus
+                  className={cn(
+                    "mt-0.5 size-3 shrink-0",
+                    conversation.id === active.id ? "text-violet-soft" : "text-faint",
+                  )}
+                />
+                <span className="min-w-0 flex-1">
+                  <span
+                    className={cn(
+                      "block truncate text-[10.5px] font-medium",
+                      conversation.id === active.id ? "text-ink" : "text-muted",
+                    )}
+                  >
+                    {conversation.title}
+                  </span>
+                  <span className="mt-0.5 block text-[8.5px] text-faint">
+                    {conversation.messages.length} pesan
+                  </span>
+                </span>
+              </button>
+            ))}
+            {filteredConversations.length === 0 ? (
+              <p className="px-2.5 py-6 text-center text-[10px] text-faint">
+                Percakapan tidak ditemukan.
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="border-t border-white/[0.06] p-3">
+          <Link
+            href="/history"
+            className="flex items-center justify-between rounded-lg px-2 py-1.5 text-[10px] text-faint transition-colors hover:text-muted"
+          >
+            Lihat semua riwayat
+            <ArrowUp className="size-3 rotate-45" />
+          </Link>
+        </div>
+      </aside>
+
+      <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface/50 shadow-[0_24px_80px_-40px_rgba(0,0,0,0.9)]">
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.06] px-3 sm:px-4">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-violet to-blue shadow-[0_2px_10px_-2px_rgba(139,92,246,0.7)]">
+            <Sparkles className="size-3.5 text-white" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[12.5px] font-medium text-ink">{active.title}</p>
+            <p className="flex items-center gap-1.5 text-[9.5px] text-faint">
+              <span
+                className={cn(
+                  "size-1 rounded-full",
+                  busy ? "bg-amber-400" : "bg-emerald-400",
+                )}
+              />
+              SakuMind · {statusLabel}
+            </p>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <div className="relative">
+              <select
+                value={model}
+                onChange={(event) => setModel(event.target.value as ChatModelId)}
+                disabled={busy}
+                aria-label="Pilih model"
+                className="h-8 appearance-none rounded-lg border border-white/[0.09] bg-white/[0.04] pr-7 pl-2.5 text-[10px] font-medium text-muted outline-none transition-colors hover:text-ink focus:border-violet/40 disabled:opacity-60"
+              >
+                {chatModels.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-faint" />
+            </div>
+          </div>
+        </div>
+
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[760px] px-3 py-5 sm:px-6 sm:py-7">
+            <div className="space-y-6">
+              {messages.map((message, index) =>
+                message.role === "assistant" ? (
+                  <div key={message.id} className="group flex gap-2.5 sm:gap-3">
+                    <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-violet to-blue text-[9px] font-bold text-white shadow-[0_2px_8px_-2px_rgba(139,92,246,0.8)]">
+                      S
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-[11px] font-medium text-ink">SakuMind</p>
+                        <span className="text-[8.5px] text-faint">asisten AI</span>
+                      </div>
+
+                      {message.content ? (
+                        <div className="mt-1.5 text-[12.5px] leading-[1.75] whitespace-pre-line text-ink/85 sm:text-[13px]">
+                          {message.content}
+                          {status === "streaming" &&
+                          index === messages.length - 1 ? (
+                            <span className="ml-0.5 inline-block w-1 animate-pulse">▍</span>
+                          ) : null}
+                        </div>
+                      ) : status === "waiting" && index === messages.length - 1 ? (
+                        <div className="mt-1.5 flex items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2.5">
+                          {[0, 1, 2].map((dot) => (
+                            <span
+                              key={dot}
+                              className="size-1 animate-bounce rounded-full bg-muted"
+                              style={{ animationDelay: `${dot * 120}ms` }}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {message.content ? (
+                        <div className="mt-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => copyMessage(message)}
+                            className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[9px] text-faint transition-colors hover:bg-white/[0.05] hover:text-muted"
+                          >
+                            {copiedId === message.id ? (
+                              <Check className="size-3 text-emerald-300" />
+                            ) : (
+                              <Copy className="size-3" />
+                            )}
+                            {copiedId === message.id ? "Tersalin" : "Salin"}
+                          </button>
+                          {message.id === lastAssistantId && !busy ? (
+                            <button
+                              type="button"
+                              onClick={regenerate}
+                              className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[9px] text-faint transition-colors hover:bg-white/[0.05] hover:text-muted"
+                            >
+                              <RefreshCw className="size-3" />
+                              Ulangi
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <div key={message.id} className="flex justify-end">
+                    <div className="flex max-w-[88%] items-start gap-2.5 sm:max-w-[76%]">
+                      <div className="rounded-2xl rounded-tr-md border border-white/[0.08] bg-white/[0.055] px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-line text-ink/90">
+                        {message.content}
+                      </div>
+                      <Avatar name={user.name} size="sm" className="mt-0.5 hidden sm:inline-flex" />
+                    </div>
+                  </div>
+                ),
+              )}
+            </div>
+
+            {showSuggestions ? (
+              <div className="mt-7 pl-0 sm:pl-10">
+                <p className="text-[9.5px] font-medium tracking-[0.1em] text-faint uppercase">
+                  Coba tanyakan
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {chatSuggestions.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() => send(suggestion)}
+                      disabled={busy}
+                      className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-1.5 text-[10.5px] text-muted transition-colors hover:border-violet/25 hover:bg-violet/[0.07] hover:text-violet-soft disabled:opacity-50"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="h-1" />
+          </div>
+        </div>
+
+        <div className="shrink-0 border-t border-white/[0.06] bg-surface/70 p-3 sm:p-4">
+          <div className="mx-auto w-full max-w-[760px]">
+            {error ? (
+              <div
+                role="alert"
+                className="mb-2.5 flex items-start gap-2.5 rounded-xl border border-red-400/20 bg-red-400/[0.06] p-3 text-[11.5px] leading-relaxed text-red-200"
+              >
+                <span className="mt-0.5 size-1.5 shrink-0 rounded-full bg-red-300" />
+                <span className="flex-1">{error}</span>
+                <button
+                  type="button"
+                  onClick={regenerate}
+                  disabled={busy}
+                  className="shrink-0 rounded-md border border-red-400/25 px-1.5 py-0.5 text-[10px] font-medium text-red-100 transition-colors hover:bg-red-400/10 disabled:opacity-50"
+                >
+                  Coba lagi
+                </button>
+              </div>
+            ) : null}
+
+            <div className="rounded-2xl border border-white/[0.1] bg-white/[0.035] p-2 shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_10px_30px_-20px_rgba(0,0,0,0.8)] transition-colors focus-within:border-violet/35">
+              <textarea
+                ref={inputRef}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    send(input);
+                  }
+                }}
+                rows={1}
+                placeholder="Tanya SakuMind apa saja…"
+                aria-label="Pesan untuk SakuMind"
+                className="max-h-32 min-h-[38px] w-full resize-none bg-transparent px-2 py-2 text-[12.5px] leading-relaxed text-ink outline-none placeholder:text-faint"
+              />
+              <div className="flex items-center gap-1 px-1">
+                <span className="ml-1 hidden text-[9px] text-faint sm:block">
+                  Enter untuk kirim · Shift+Enter untuk baris baru
+                </span>
+                {busy ? (
+                  <button
+                    type="button"
+                    onClick={stop}
+                    className="ml-auto flex size-8 items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.06] text-ink transition-colors hover:bg-white/[0.1]"
+                    aria-label="Hentikan jawaban"
+                  >
+                    <Square className="size-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => send(input)}
+                    disabled={!input.trim()}
+                    className="ml-auto flex size-8 items-center justify-center rounded-lg bg-linear-to-b from-violet-500 to-violet-700 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset] transition-all hover:from-violet-400 hover:to-violet-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Kirim pesan"
+                  >
+                    <ArrowUp className="size-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="mt-2 text-center text-[9px] text-faint/80">
+              SakuMind AI dapat membuat kesalahan. Periksa informasi penting sebelum
+              digunakan.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <aside className="hidden min-h-0 flex-col gap-3 overflow-y-auto 2xl:flex">
+        <div className="rounded-2xl border border-white/[0.07] bg-surface/60 p-4">
+          <p className="text-[10px] font-medium tracking-[0.12em] text-faint uppercase">
+            Tentang chat ini
+          </p>
+          <dl className="mt-3 space-y-2.5">
+            {[
+              { label: "Model", value: modelLabel },
+              { label: "Pesan", value: String(messages.length) },
+              { label: "Perkiraan", value: `~${approxTokens} token` },
+            ].map((row) => (
+              <div key={row.label} className="flex items-center justify-between text-[10.5px]">
+                <dt className="text-faint">{row.label}</dt>
+                <dd className="font-medium text-muted">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-4 border-t border-white/[0.06] pt-3">
+            <div className="flex items-center justify-between text-[9.5px]">
+              <span className="text-faint">Jendela konteks</span>
+              <span className="text-muted">{contextLabel}</span>
+            </div>
+            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.06]">
+              <div
+                className="h-full rounded-full bg-linear-to-r from-violet to-blue transition-[width]"
+                style={{ width: `${Math.min(100, contextPercent)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-violet/15 bg-linear-to-br from-violet/[0.1] via-surface to-blue/[0.05] p-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="size-3.5 text-violet-soft" />
+            <p className="text-[11px] font-medium text-ink">Coba alat yang fokus</p>
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+            Sebagian tugas lebih mudah dengan struktur. Buka alat, lalu bawa
+            hasilnya kembali ke sini.
+          </p>
+          <div className="mt-3 space-y-1">
+            {tools.slice(0, 3).map((tool) => (
+              <Link
+                key={tool.slug}
+                href="/tools"
+                className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.025] px-2.5 py-2 text-[10px] text-muted transition-colors hover:border-white/[0.12] hover:text-ink"
+              >
+                <tool.icon className="size-3 text-violet-soft" />
+                {tool.name}
+                <ArrowUp className="ml-auto size-2.5 rotate-45 text-faint" />
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-white/[0.07] bg-surface/60 p-4">
+          <p className="text-[10px] font-medium tracking-[0.12em] text-faint uppercase">
+            Pintasan
+          </p>
+          <div className="mt-3 space-y-2 text-[10px]">
+            {[
+              { keys: "Enter", action: "Kirim pesan" },
+              { keys: "Shift + Enter", action: "Baris baru" },
+            ].map((shortcut) => (
+              <div key={shortcut.keys} className="flex items-center justify-between">
+                <span className="text-faint">{shortcut.action}</span>
+                <kbd className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[8.5px] text-muted">
+                  {shortcut.keys}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
