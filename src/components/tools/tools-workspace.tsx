@@ -1,23 +1,46 @@
 ﻿"use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   BookOpen,
+  Briefcase,
+  Bug,
+  Calculator,
   Check,
+  ChevronDown,
   Code2,
   Copy,
+  Database,
+  FileText,
+  Globe,
+  GraduationCap,
+  Layout,
+  Lightbulb,
+  Megaphone,
+  Palette,
   PenLine,
   Plus,
+  Presentation,
   RefreshCw,
+  Search,
   Sparkles,
   Square,
+  Target,
+  UserRound,
+  X,
 } from "lucide-react";
 import { MarkdownMessage } from "@/components/chat/markdown-message";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { DEFAULT_MODEL_ID } from "@/lib/ai/models";
-import { DEFAULT_TOOL_MODE, getToolMode, toolModes, type ToolModeId } from "@/lib/ai/models";
+import {
+  DEFAULT_TOOL_MODE,
+  getToolMode,
+  toolModeCategories,
+  toolModes,
+  type ToolModeId,
+} from "@/lib/ai/models";
 import { ChatRequestError, streamChat } from "@/lib/ai/stream-client";
 import { cn } from "@/lib/utils";
 
@@ -26,33 +49,26 @@ type ChatMessage = { id: string; role: Role; content: string };
 type ChatStatus = "idle" | "waiting" | "streaming";
 
 const modeIcons: Record<ToolModeId, typeof Sparkles> = {
-  general: Sparkles,
-  programmer: Code2,
-  writer: PenLine,
-  researcher: BookOpen,
-};
-
-const modeStarters: Record<ToolModeId, string[]> = {
-  general: [
-    "Bantu saya menyusun rencana belajar minggu ini.",
-    "Ringkas poin penting dari pesan ini dengan jelas.",
-    "Apa cara terbaik menjelaskan ide saya ke klien?",
-  ],
-  programmer: [
-    "Periksa bug pada fungsi JavaScript ini dan beri versi perbaikannya.",
-    "Buatkan komponen React form login yang sederhana.",
-    "Jelaskan kenapa kode async ini bisa kena race condition.",
-  ],
-  writer: [
-    "Tulis email follow-up yang sopan dan profesional.",
-    "Perbaiki tata bahasa paragraf ini tanpa mengubah maknanya.",
-    "Buatkan deskripsi produk yang singkat dan meyakinkan.",
-  ],
-  researcher: [
-    "Bandingkan Next.js dan React untuk proyek dashboard.",
-    "Jelaskan konsep API REST dengan bahasa sederhana.",
-    "Apa kelebihan dan kekurangan Tailwind CSS?",
-  ],
+  "general": Sparkles,
+  "researcher": Search,
+  "tutor": GraduationCap,
+  "translator": Globe,
+  "summarizer": FileText,
+  "programmer": Code2,
+  "frontend-developer": Layout,
+  "backend-developer": Database,
+  "uiux-designer": Palette,
+  "data-analyst": BookOpen,
+  "debugging-assistant": Bug,
+  "writer": PenLine,
+  "copywriter": Megaphone,
+  "content-creator": Target,
+  "creative-assistant": Lightbulb,
+  "business-assistant": Briefcase,
+  "presentation-assistant": Presentation,
+  "math-assistant": Calculator,
+  "career-assistant": UserRound,
+  "study-planner": GraduationCap,
 };
 
 let messageSequence = 0;
@@ -77,15 +93,18 @@ export function ToolsWorkspace() {
   const [status, setStatus] = useState<ChatStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [modeQuery, setModeQuery] = useState("");
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pendingAssistantIdRef = useRef<string | null>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   const busy = status !== "idle";
   const activeMode = getToolMode(mode);
-  const starters = modeStarters[mode];
+  const ActiveIcon = modeIcons[mode];
   const showStarters = messages.length === 1 && messages[0].role === "assistant";
 
   const lastAssistantId = (() => {
@@ -100,6 +119,41 @@ export function ToolsWorkspace() {
     if (!container) return;
     container.scrollTop = container.scrollHeight;
   }, [messages, status]);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setPickerOpen(false);
+    }
+    function onPointerDown(event: MouseEvent) {
+      if (!pickerRef.current) return;
+      if (!pickerRef.current.contains(event.target as Node)) setPickerOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [pickerOpen]);
+
+  const filteredModes = useMemo(() => {
+    const q = modeQuery.trim().toLowerCase();
+    if (!q) return toolModes;
+    return toolModes.filter((item) => {
+      const hay = `${item.label} ${item.hint} ${item.category}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [modeQuery]);
+
+  const groupedModes = useMemo(() => {
+    return toolModeCategories
+      .map((category) => ({
+        category,
+        items: filteredModes.filter((item) => item.category === category),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [filteredModes]);
 
   function appendDelta(assistantId: string, text: string) {
     setMessages((current) =>
@@ -134,7 +188,7 @@ export function ToolsWorkspace() {
 
     try {
       await streamChat({
-        messages: history.map(({ role, content }) => ({ role, content })),
+        messages: history.map(({ role: msgRole, content }) => ({ role: msgRole, content })),
         model: DEFAULT_MODEL_ID,
         mode,
         signal: controller.signal,
@@ -199,11 +253,18 @@ export function ToolsWorkspace() {
     setMessages([createGreeting(nextMode)]);
     setInput("");
     setError(null);
+    setPickerOpen(false);
+    setModeQuery("");
     inputRef.current?.focus();
   }
 
-  function changeMode(nextMode: ToolModeId) {
-    if (nextMode === mode || busy) return;
+  function selectMode(nextMode: ToolModeId) {
+    if (nextMode === mode) {
+      setPickerOpen(false);
+      return;
+    }
+    if (busy) return;
+    // Switching mode starts a fresh conversation so instructions never mix.
     startNewChat(nextMode);
   }
 
@@ -223,58 +284,141 @@ export function ToolsWorkspace() {
   return (
     <div className="flex min-h-[calc(100dvh-11.5rem)] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface/45 shadow-[0_24px_80px_-40px_rgba(0,0,0,0.9)] lg:min-h-[calc(100dvh-8rem)]">
       <div className="shrink-0 border-b border-white/[0.06] px-4 py-3 sm:px-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-violet to-blue shadow-[0_2px_10px_-2px_rgba(139,92,246,0.7)]">
-                <Sparkles className="size-3.5 text-white" />
+                <ActiveIcon className="size-3.5 text-white" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[13px] font-medium text-ink">Alat AI SakuMind</p>
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-[13px] font-medium text-ink">{activeMode.label}</p>
+                  <span className="hidden rounded-md border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 text-[9px] text-faint sm:inline-flex">
+                    {activeMode.category}
+                  </span>
+                </div>
                 <p className="flex items-center gap-1.5 text-[10px] text-faint">
                   <span className={cn("size-1 rounded-full", busy ? "bg-amber-400" : "bg-emerald-400")} />
-                  {activeMode.label} · {statusLabel}
+                  {statusLabel}
                 </p>
               </div>
             </div>
+            <p className="mt-2 max-w-2xl text-[10.5px] leading-relaxed text-faint">{activeMode.hint}</p>
           </div>
 
           <div className="flex items-center gap-2">
+            <div className="relative" ref={pickerRef}>
+              <button
+                type="button"
+                onClick={() => setPickerOpen((open) => !open)}
+                disabled={busy}
+                className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.09] bg-white/[0.03] px-3 text-[11px] font-medium text-muted transition-colors hover:border-white/[0.14] hover:text-ink disabled:opacity-60"
+                aria-haspopup="dialog"
+                aria-expanded={pickerOpen}
+                aria-label="Pilih mode AI"
+              >
+                <ActiveIcon className="size-3.5 text-violet-soft" />
+                <span className="max-w-[150px] truncate sm:max-w-[190px]">{activeMode.label}</span>
+                <ChevronDown className={cn("size-3.5 text-faint transition-transform", pickerOpen && "rotate-180")} />
+              </button>
+
+              {pickerOpen ? (
+                <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-white/[0.1] bg-[#101018] shadow-[0_20px_60px_-20px_rgba(0,0,0,0.9)]">
+                  <div className="border-b border-white/[0.07] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-medium text-ink">Pilih AI Assistant</p>
+                      <button
+                        type="button"
+                        onClick={() => setPickerOpen(false)}
+                        className="flex size-6 items-center justify-center rounded-md text-faint hover:bg-white/[0.05] hover:text-muted"
+                        aria-label="Tutup pemilih mode"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                    <div className="mt-2 flex h-9 items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5">
+                      <Search className="size-3.5 shrink-0 text-faint" />
+                      <input
+                        value={modeQuery}
+                        onChange={(event) => setModeQuery(event.target.value)}
+                        placeholder="Cari mode..."
+                        className="min-w-0 flex-1 bg-transparent text-[11px] text-ink outline-none placeholder:text-faint"
+                        aria-label="Cari mode AI"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="max-h-[22rem] overflow-y-auto p-2">
+                    {groupedModes.length === 0 ? (
+                      <p className="px-2 py-6 text-center text-[11px] text-faint">Mode tidak ditemukan.</p>
+                    ) : (
+                      groupedModes.map((group) => (
+                        <div key={group.category} className="mb-2 last:mb-0">
+                          <p className="px-2 py-1.5 text-[9px] font-medium tracking-[0.14em] text-faint uppercase">
+                            {group.category}
+                          </p>
+                          <div className="space-y-0.5">
+                            {group.items.map((item) => {
+                              const Icon = modeIcons[item.id];
+                              const active = item.id === mode;
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => selectMode(item.id)}
+                                  className={cn(
+                                    "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                                    active ? "bg-violet/10 text-ink" : "hover:bg-white/[0.04] text-muted",
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border",
+                                      active
+                                        ? "border-violet/30 bg-violet/15 text-violet-soft"
+                                        : "border-white/[0.07] bg-white/[0.03] text-faint",
+                                    )}
+                                  >
+                                    <Icon className="size-3.5" />
+                                  </span>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-2">
+                                      <span className={cn("block truncate text-[11px] font-medium", active ? "text-ink" : "text-muted")}>
+                                        {item.label}
+                                      </span>
+                                      {active ? <Check className="size-3 shrink-0 text-violet-soft" /> : null}
+                                    </span>
+                                    <span className="mt-0.5 block text-[10px] leading-relaxed text-faint">
+                                      {item.hint}
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className="border-t border-white/[0.07] px-3 py-2">
+                    <p className="text-[9.5px] leading-relaxed text-faint">
+                      Mengganti mode akan memulai percakapan baru agar konteks tidak tercampur.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
             <button
               type="button"
               onClick={() => startNewChat(mode)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 text-[10.5px] font-medium text-muted transition-colors hover:border-white/[0.14] hover:text-ink"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.03] px-3 text-[11px] font-medium text-muted transition-colors hover:border-white/[0.14] hover:text-ink"
             >
               <Plus className="size-3.5" />
-              Chat baru
+              <span className="hidden sm:inline">Chat baru</span>
             </button>
           </div>
         </div>
-
-        <div className="no-scrollbar mt-3 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
-          {toolModes.map((item) => {
-            const Icon = modeIcons[item.id];
-            const active = item.id === mode;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => changeMode(item.id)}
-                disabled={busy}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-medium transition-colors disabled:opacity-60",
-                  active
-                    ? "border-violet/30 bg-violet/12 text-violet-soft"
-                    : "border-white/[0.07] bg-white/[0.02] text-faint hover:border-white/[0.12] hover:text-muted",
-                )}
-              >
-                <Icon className="size-3.5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-[10.5px] text-faint">{activeMode.hint}</p>
       </div>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
@@ -352,7 +496,13 @@ export function ToolsWorkspace() {
             <div className="mt-7 pl-0 sm:pl-10">
               <p className="text-[9.5px] font-medium tracking-[0.1em] text-faint uppercase">Coba mulai dari sini</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {starters.map((suggestion) => (
+                {[activeMode.starter, ...(
+                  mode === "general"
+                    ? ["Ringkas poin penting dari pesan ini dengan jelas.", "Apa cara terbaik menjelaskan ide saya ke klien?"]
+                    : mode === "programmer"
+                      ? ["Buatkan contoh API route Next.js sederhana.", "Jelaskan perbedaan async/await dan Promise."]
+                      : ["Berikan contoh hasil yang bisa langsung saya pakai."]
+                )].slice(0, 3).map((suggestion) => (
                   <button
                     key={suggestion}
                     type="button"
@@ -403,7 +553,7 @@ export function ToolsWorkspace() {
                 }
               }}
               rows={1}
-              placeholder={`Kirim pesan ke mode ${activeMode.label}...`}
+              placeholder={`Kirim pesan ke ${activeMode.label}...`}
               aria-label="Pesan untuk Alat AI"
               className="max-h-40 min-h-[42px] w-full resize-none bg-transparent px-2 py-2 text-[12.5px] leading-relaxed text-ink outline-none placeholder:text-faint"
             />
@@ -433,7 +583,7 @@ export function ToolsWorkspace() {
             </div>
           </div>
           <p className="mt-2 text-center text-[9px] text-faint/80">
-            SakuMind AI dapat membuat kesalahan. Periksa informasi penting, terutama kode dan fakta.
+            SakuMind AI dapat membuat kesalahan. Periksa informasi penting, terutama kode, data, dan fakta.
           </p>
         </div>
       </div>
