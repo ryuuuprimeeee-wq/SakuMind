@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
@@ -77,23 +77,28 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col gap-4 border-t border-white/[0.06] pt-6 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs text-faint">© 2026 SakuMind AI. Hak cipta dilindungi.</p>
-            <p className="mt-1 text-xs text-faint">
-              Dikembangkan oleh{" "}
-              <Link href="/about" className="font-medium text-muted transition-colors hover:text-ink">
-                Syahrul Ramadhan
+        <div className="mt-12 border-t border-white/[0.06] pt-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 text-[11px] text-faint sm:flex-row sm:items-center sm:gap-3">
+              <p>© 2026 SakuMind AI. Hak cipta dilindungi.</p>
+              <span className="hidden h-3 w-px bg-white/[0.1] sm:block" aria-hidden="true" />
+              <p className="text-muted/80">
+                Dikembangkan oleh{" "}
+                <Link
+                  href="/about"
+                  className="font-medium text-violet-200/85 transition-colors hover:text-violet-200"
+                >
+                  Syahrul Ramadhan
+                </Link>
+              </p>
+            </div>
+            <div className="flex items-center gap-4 text-[11px] text-faint">
+              <Link href="/help" className="inline-flex items-center gap-1 transition-colors hover:text-muted">
+                Pusat bantuan
+                <ArrowUpRight className="size-3" />
               </Link>
-              .
-            </p>
-          </div>
-          <div className="flex items-center gap-4 text-xs text-faint">
-            <Link href="/help" className="inline-flex items-center gap-1 hover:text-muted">
-              Pusat bantuan
-              <ArrowUpRight className="size-3" />
-            </Link>
-            <span>Dibuat dengan teliti</span>
+              <span>Dibuat dengan teliti</span>
+            </div>
           </div>
         </div>
       </div>

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -20,6 +20,7 @@ import { chatSuggestions, type ChatMessage } from "@/lib/data/content";
 import { tools } from "@/lib/data/tools";
 import { chatModels, DEFAULT_MODEL_ID, type ChatModelId } from "@/lib/ai/models";
 import { ChatRequestError, streamChat } from "@/lib/ai/stream-client";
+import { MarkdownMessage } from "@/components/chat/markdown-message";
 import { cn } from "@/lib/utils";
 
 const GREETING =
@@ -45,7 +46,7 @@ function createConversation(id: string): Conversation {
 function deriveTitle(text: string) {
   const single = text.replace(/\s+/g, " ").trim();
   if (single.length <= 42) return single;
-  return `${single.slice(0, 42).trim()}…`;
+  return `${single.slice(0, 42).trim()}â€¦`;
 }
 
 let messageSequence = 0;
@@ -369,7 +370,7 @@ export function ChatWorkspace() {
                   busy ? "bg-amber-400" : "bg-emerald-400",
                 )}
               />
-              SakuMind · {statusLabel}
+              SakuMind Â· {statusLabel}
             </p>
           </div>
 
@@ -409,11 +410,10 @@ export function ChatWorkspace() {
                       </div>
 
                       {message.content ? (
-                        <div className="mt-1.5 text-[12.5px] leading-[1.75] whitespace-pre-line text-ink/85 sm:text-[13px]">
-                          {message.content}
-                          {status === "streaming" &&
-                          index === messages.length - 1 ? (
-                            <span className="ml-0.5 inline-block w-1 animate-pulse">▍</span>
+                        <div className="mt-1.5">
+                          <MarkdownMessage content={message.content} className="text-[12.5px] sm:text-[13px]" />
+                          {status === "streaming" && index === messages.length - 1 ? (
+                            <span className="mt-2 inline-block h-4 w-1 animate-pulse rounded-sm bg-violet-soft/80 align-middle" />
                           ) : null}
                         </div>
                       ) : status === "waiting" && index === messages.length - 1 ? (
@@ -526,13 +526,13 @@ export function ChatWorkspace() {
                   }
                 }}
                 rows={1}
-                placeholder="Tanya SakuMind apa saja…"
+                placeholder="Tanya SakuMind apa sajaâ€¦"
                 aria-label="Pesan untuk SakuMind"
                 className="max-h-32 min-h-[38px] w-full resize-none bg-transparent px-2 py-2 text-[12.5px] leading-relaxed text-ink outline-none placeholder:text-faint"
               />
               <div className="flex items-center gap-1 px-1">
                 <span className="ml-1 hidden text-[9px] text-faint sm:block">
-                  Enter untuk kirim · Shift+Enter untuk baris baru
+                  Enter untuk kirim Â· Shift+Enter untuk baris baru
                 </span>
                 {busy ? (
                   <button

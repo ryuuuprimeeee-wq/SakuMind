@@ -18,6 +18,7 @@ export class ChatRequestError extends Error {
 type StreamChatArgs = {
   messages: ChatTurn[];
   model: string;
+  mode?: string;
   signal: AbortSignal;
   onDelta: (text: string) => void;
 };
@@ -31,13 +32,13 @@ function asRecord(value: unknown): Record<string, unknown> | null {
  * deltas. Resolves with the upstream model name and the number of characters
  * received; throws ChatRequestError with a user-friendly message on failure.
  */
-export async function streamChat({ messages, model, signal, onDelta }: StreamChatArgs) {
+export async function streamChat({ messages, model, mode, signal, onDelta }: StreamChatArgs) {
   let response: Response;
   try {
     response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, model }),
+      body: JSON.stringify({ messages, model, mode }),
       signal,
     });
   } catch (error) {

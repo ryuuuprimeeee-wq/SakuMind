@@ -1,0 +1,442 @@
+﻿"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUp,
+  BookOpen,
+  Check,
+  Code2,
+  Copy,
+  PenLine,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Square,
+} from "lucide-react";
+import { MarkdownMessage } from "@/components/chat/markdown-message";
+import { useAuthUser } from "@/components/auth/auth-user-provider";
+import { Avatar } from "@/components/ui/avatar";
+import { DEFAULT_MODEL_ID } from "@/lib/ai/models";
+import { DEFAULT_TOOL_MODE, getToolMode, toolModes, type ToolModeId } from "@/lib/ai/models";
+import { ChatRequestError, streamChat } from "@/lib/ai/stream-client";
+import { cn } from "@/lib/utils";
+
+type Role = "user" | "assistant";
+type ChatMessage = { id: string; role: Role; content: string };
+type ChatStatus = "idle" | "waiting" | "streaming";
+
+const modeIcons: Record<ToolModeId, typeof Sparkles> = {
+  general: Sparkles,
+  programmer: Code2,
+  writer: PenLine,
+  researcher: BookOpen,
+};
+
+const modeStarters: Record<ToolModeId, string[]> = {
+  general: [
+    "Bantu saya menyusun rencana belajar minggu ini.",
+    "Ringkas poin penting dari pesan ini dengan jelas.",
+    "Apa cara terbaik menjelaskan ide saya ke klien?",
+  ],
+  programmer: [
+    "Periksa bug pada fungsi JavaScript ini dan beri versi perbaikannya.",
+    "Buatkan komponen React form login yang sederhana.",
+    "Jelaskan kenapa kode async ini bisa kena race condition.",
+  ],
+  writer: [
+    "Tulis email follow-up yang sopan dan profesional.",
+    "Perbaiki tata bahasa paragraf ini tanpa mengubah maknanya.",
+    "Buatkan deskripsi produk yang singkat dan meyakinkan.",
+  ],
+  researcher: [
+    "Bandingkan Next.js dan React untuk proyek dashboard.",
+    "Jelaskan konsep API REST dengan bahasa sederhana.",
+    "Apa kelebihan dan kekurangan Tailwind CSS?",
+  ],
+};
+
+let messageSequence = 0;
+function nextMessageId(prefix: string) {
+  messageSequence += 1;
+  return `${prefix}-${messageSequence}`;
+}
+
+function createGreeting(mode: ToolModeId): ChatMessage {
+  return {
+    id: nextMessageId("assistant"),
+    role: "assistant",
+    content: getToolMode(mode).greeting,
+  };
+}
+
+export function ToolsWorkspace() {
+  const { user } = useAuthUser();
+  const [mode, setMode] = useState<ToolModeId>(DEFAULT_TOOL_MODE);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [createGreeting(DEFAULT_TOOL_MODE)]);
+  const [input, setInput] = useState("");
+  const [status, setStatus] = useState<ChatStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const pendingAssistantIdRef = useRef<string | null>(null);
+
+  const busy = status !== "idle";
+  const activeMode = getToolMode(mode);
+  const starters = modeStarters[mode];
+  const showStarters = messages.length === 1 && messages[0].role === "assistant";
+
+  const lastAssistantId = (() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === "assistant") return messages[index].id;
+    }
+    return null;
+  })();
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+  }, [messages, status]);
+
+  function appendDelta(assistantId: string, text: string) {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === assistantId ? { ...message, content: message.content + text } : message,
+      ),
+    );
+  }
+
+  function removeEmptyAssistant(assistantId: string) {
+    setMessages((current) =>
+      current.filter((message) => !(message.id === assistantId && message.content.trim() === "")),
+    );
+  }
+
+  function stop() {
+    const pendingId = pendingAssistantIdRef.current;
+    pendingAssistantIdRef.current = null;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStatus("idle");
+    if (pendingId) removeEmptyAssistant(pendingId);
+  }
+
+  async function run(history: ChatMessage[], assistantId: string) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    pendingAssistantIdRef.current = assistantId;
+    setError(null);
+    setStatus("waiting");
+
+    try {
+      await streamChat({
+        messages: history.map(({ role, content }) => ({ role, content })),
+        model: DEFAULT_MODEL_ID,
+        mode,
+        signal: controller.signal,
+        onDelta: (text) => {
+          setStatus((current) => (current === "waiting" ? "streaming" : current));
+          appendDelta(assistantId, text);
+        },
+      });
+      setStatus("idle");
+    } catch (caught) {
+      if (controller.signal.aborted) {
+        setStatus("idle");
+        return;
+      }
+      setError(
+        caught instanceof ChatRequestError
+          ? caught.message
+          : "Terjadi kesalahan saat menghubungi AI. Coba lagi.",
+      );
+      setStatus("idle");
+      removeEmptyAssistant(assistantId);
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      if (pendingAssistantIdRef.current === assistantId) pendingAssistantIdRef.current = null;
+    }
+  }
+
+  function send(text: string) {
+    const value = text.trim();
+    if (!value || busy) return;
+
+    const userMessage: ChatMessage = { id: nextMessageId("user"), role: "user", content: value };
+    const assistantId = nextMessageId("assistant");
+    const history = [...messages, userMessage];
+
+    setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
+    setInput("");
+    void run(history, assistantId);
+  }
+
+  function regenerate() {
+    if (busy) return;
+
+    let lastUserIndex = -1;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === "user") {
+        lastUserIndex = index;
+        break;
+      }
+    }
+    if (lastUserIndex === -1) return;
+
+    const history = messages.slice(0, lastUserIndex + 1);
+    const assistantId = nextMessageId("assistant");
+    setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
+    void run(history, assistantId);
+  }
+
+  function startNewChat(nextMode: ToolModeId = mode) {
+    stop();
+    setMode(nextMode);
+    setMessages([createGreeting(nextMode)]);
+    setInput("");
+    setError(null);
+    inputRef.current?.focus();
+  }
+
+  function changeMode(nextMode: ToolModeId) {
+    if (nextMode === mode || busy) return;
+    startNewChat(nextMode);
+  }
+
+  async function copyMessage(message: ChatMessage) {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopiedId(message.id);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      setCopiedId(null);
+    }
+  }
+
+  const statusLabel =
+    status === "waiting" ? "menyiapkan jawaban" : status === "streaming" ? "menulis jawaban" : "siap membantu";
+
+  return (
+    <div className="flex min-h-[calc(100dvh-11.5rem)] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface/45 shadow-[0_24px_80px_-40px_rgba(0,0,0,0.9)] lg:min-h-[calc(100dvh-8rem)]">
+      <div className="shrink-0 border-b border-white/[0.06] px-4 py-3 sm:px-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-violet to-blue shadow-[0_2px_10px_-2px_rgba(139,92,246,0.7)]">
+                <Sparkles className="size-3.5 text-white" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-medium text-ink">Alat AI SakuMind</p>
+                <p className="flex items-center gap-1.5 text-[10px] text-faint">
+                  <span className={cn("size-1 rounded-full", busy ? "bg-amber-400" : "bg-emerald-400")} />
+                  {activeMode.label} · {statusLabel}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => startNewChat(mode)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 text-[10.5px] font-medium text-muted transition-colors hover:border-white/[0.14] hover:text-ink"
+            >
+              <Plus className="size-3.5" />
+              Chat baru
+            </button>
+          </div>
+        </div>
+
+        <div className="no-scrollbar mt-3 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+          {toolModes.map((item) => {
+            const Icon = modeIcons[item.id];
+            const active = item.id === mode;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => changeMode(item.id)}
+                disabled={busy}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-medium transition-colors disabled:opacity-60",
+                  active
+                    ? "border-violet/30 bg-violet/12 text-violet-soft"
+                    : "border-white/[0.07] bg-white/[0.02] text-faint hover:border-white/[0.12] hover:text-muted",
+                )}
+              >
+                <Icon className="size-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-[10.5px] text-faint">{activeMode.hint}</p>
+      </div>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[820px] px-3 py-5 sm:px-6 sm:py-7">
+          <div className="space-y-6">
+            {messages.map((message, index) =>
+              message.role === "assistant" ? (
+                <div key={message.id} className="group flex gap-2.5 sm:gap-3">
+                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-violet to-blue text-[9px] font-bold text-white shadow-[0_2px_8px_-2px_rgba(139,92,246,0.8)]">
+                    S
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-[11px] font-medium text-ink">SakuMind</p>
+                      <span className="text-[8.5px] text-faint">{activeMode.label}</span>
+                    </div>
+
+                    {message.content ? (
+                      <div className="mt-2">
+                        <MarkdownMessage content={message.content} />
+                        {status === "streaming" && index === messages.length - 1 ? (
+                          <span className="mt-2 inline-block h-4 w-1 animate-pulse rounded-sm bg-violet-soft/80 align-middle" />
+                        ) : null}
+                      </div>
+                    ) : status === "waiting" && index === messages.length - 1 ? (
+                      <div className="mt-2 flex items-center gap-1 rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2.5">
+                        {[0, 1, 2].map((dot) => (
+                          <span
+                            key={dot}
+                            className="size-1 animate-bounce rounded-full bg-muted"
+                            style={{ animationDelay: `${dot * 120}ms` }}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {message.content ? (
+                      <div className="mt-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => copyMessage(message)}
+                          className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[9px] text-faint transition-colors hover:bg-white/[0.05] hover:text-muted"
+                        >
+                          {copiedId === message.id ? <Check className="size-3 text-emerald-300" /> : <Copy className="size-3" />}
+                          {copiedId === message.id ? "Tersalin" : "Salin"}
+                        </button>
+                        {message.id === lastAssistantId && !busy ? (
+                          <button
+                            type="button"
+                            onClick={regenerate}
+                            className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[9px] text-faint transition-colors hover:bg-white/[0.05] hover:text-muted"
+                          >
+                            <RefreshCw className="size-3" />
+                            Ulangi
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <div key={message.id} className="flex justify-end">
+                  <div className="flex max-w-[88%] items-start gap-2.5 sm:max-w-[78%]">
+                    <div className="rounded-2xl rounded-tr-md border border-white/[0.08] bg-white/[0.055] px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink/90">
+                      {message.content}
+                    </div>
+                    <Avatar name={user.name} size="sm" className="mt-0.5 hidden sm:inline-flex" />
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
+
+          {showStarters ? (
+            <div className="mt-7 pl-0 sm:pl-10">
+              <p className="text-[9.5px] font-medium tracking-[0.1em] text-faint uppercase">Coba mulai dari sini</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {starters.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => send(suggestion)}
+                    disabled={busy}
+                    className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-1.5 text-left text-[10.5px] text-muted transition-colors hover:border-violet/25 hover:bg-violet/[0.07] hover:text-violet-soft disabled:opacity-50"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="h-2" />
+        </div>
+      </div>
+
+      <div className="shrink-0 border-t border-white/[0.06] bg-surface/70 p-3 sm:p-4">
+        <div className="mx-auto w-full max-w-[820px]">
+          {error ? (
+            <div
+              role="alert"
+              className="mb-2.5 flex items-start gap-2.5 rounded-xl border border-red-400/20 bg-red-400/[0.06] p-3 text-[11.5px] leading-relaxed text-red-200"
+            >
+              <span className="mt-0.5 size-1.5 shrink-0 rounded-full bg-red-300" />
+              <span className="flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={regenerate}
+                disabled={busy}
+                className="shrink-0 rounded-md border border-red-400/25 px-1.5 py-0.5 text-[10px] font-medium text-red-100 transition-colors hover:bg-red-400/10 disabled:opacity-50"
+              >
+                Coba lagi
+              </button>
+            </div>
+          ) : null}
+
+          <div className="rounded-2xl border border-white/[0.1] bg-white/[0.035] p-2 shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_10px_30px_-20px_rgba(0,0,0,0.8)] transition-colors focus-within:border-violet/35">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  send(input);
+                }
+              }}
+              rows={1}
+              placeholder={`Kirim pesan ke mode ${activeMode.label}...`}
+              aria-label="Pesan untuk Alat AI"
+              className="max-h-40 min-h-[42px] w-full resize-none bg-transparent px-2 py-2 text-[12.5px] leading-relaxed text-ink outline-none placeholder:text-faint"
+            />
+            <div className="flex items-center gap-2 px-1">
+              <span className="ml-1 hidden text-[9px] text-faint sm:block">Enter untuk kirim · Shift+Enter untuk baris baru</span>
+              {busy ? (
+                <button
+                  type="button"
+                  onClick={stop}
+                  className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 text-[10.5px] font-medium text-ink transition-colors hover:bg-white/[0.1]"
+                  aria-label="Hentikan jawaban"
+                >
+                  <Square className="size-3 fill-current" />
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => send(input)}
+                  disabled={!input.trim()}
+                  className="ml-auto flex size-8 items-center justify-center rounded-lg bg-linear-to-b from-violet-500 to-violet-700 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset] transition-all hover:from-violet-400 hover:to-violet-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Kirim pesan"
+                >
+                  <ArrowUp className="size-4" />
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="mt-2 text-center text-[9px] text-faint/80">
+            SakuMind AI dapat membuat kesalahan. Periksa informasi penting, terutama kode dan fakta.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

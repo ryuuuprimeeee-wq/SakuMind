@@ -1,5 +1,5 @@
 import { getChatModel, isChatModelId } from "@/lib/ai/models";
-import { prepareHistory, SYSTEM_PROMPT } from "@/lib/ai/prompt";
+import { getSystemPrompt, prepareHistory } from "@/lib/ai/prompt";
 
 export const maxDuration = 60;
 
@@ -234,6 +234,7 @@ export async function POST(request: Request) {
   }
 
   const models = candidateModels(record.model, config);
+  const systemPrompt = getSystemPrompt(record.mode);
   let lastError: ErrorInfo = {
     status: 502,
     code: "unknown",
@@ -253,9 +254,9 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           model,
           stream: true,
-          temperature: 0.7,
-          max_tokens: 2048,
-          messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history],
+          temperature: record.mode === "programmer" ? 0.2 : 0.7,
+          max_tokens: record.mode === "programmer" ? 3072 : 2048,
+          messages: [{ role: "system", content: systemPrompt }, ...history],
         }),
         signal: request.signal,
       });

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ChevronRight, ChevronsUpDown, Code2, HelpCircle, Menu, Plus, Sparkles, X } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, HelpCircle, Menu, Plus, Sparkles, X } from "lucide-react";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { GlobalSearch } from "@/components/layout/global-search";
@@ -127,31 +127,6 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </div>
 
         <AccountMenu variant="sidebar" />
-
-        <div
-          className="relative overflow-hidden rounded-xl border border-violet-400/20 bg-[linear-gradient(135deg,rgba(42,24,74,0.72)_0%,rgba(18,14,34,0.96)_52%,rgba(28,20,58,0.88)_100%)] px-3 py-2.5 shadow-[0_0_0_1px_rgba(139,92,246,0.06),0_10px_28px_-18px_rgba(139,92,246,0.45)]"
-          aria-label="Developer credit"
-        >
-          <div className="pointer-events-none absolute -top-6 -right-4 size-16 rounded-full bg-violet-500/20 blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-5 left-6 size-14 rounded-full bg-fuchsia-500/10 blur-2xl" />
-          <div className="relative flex items-start gap-2.5">
-            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border border-violet-400/20 bg-violet-500/10 text-violet-300 shadow-[0_0_14px_rgba(139,92,246,0.18)]">
-              <Code2 className="size-3.5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-[9px] font-medium tracking-[0.16em] text-violet-200/65 uppercase">
-                Developer Credit
-              </p>
-              <p className="mt-1 text-[10px] leading-none text-white/75">Dikembangkan oleh</p>
-              <p className="mt-1 truncate text-[12.5px] font-semibold tracking-[-0.01em] text-violet-200">
-                Syahrul Ramadhan
-              </p>
-              <p className="mt-1 text-[9.5px] leading-snug text-faint">
-                Creator of SakuMind AI
-              </p>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -229,6 +204,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="mx-auto w-full max-w-[1480px] flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:pb-8">
           {children}
         </main>
+
+        <footer className="px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-5">
+          <div className="mx-auto flex w-full max-w-[1480px] items-center justify-center border-t border-white/[0.06] pt-4 sm:justify-between">
+            <p className="text-[11px] text-faint">
+              Dikembangkan oleh{" "}
+              <span className="font-medium text-violet-200/85">Syahrul Ramadhan</span>
+            </p>
+            <p className="hidden text-[11px] text-faint/70 sm:block">SakuMind AI</p>
+          </div>
+        </footer>
       </div>
 
       <nav

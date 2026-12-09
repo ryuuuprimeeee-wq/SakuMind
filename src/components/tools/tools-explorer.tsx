@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -159,7 +159,7 @@ export function ToolsExplorer() {
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Cari alat AI…"
+            placeholder="Cari alat AIâ€¦"
             aria-label="Cari alat AI"
             className="h-9 w-full rounded-xl border border-white/[0.09] bg-white/[0.03] pr-3 pl-9 text-[12px] text-ink outline-none transition-colors placeholder:text-faint hover:border-white/[0.14] focus:border-violet/40"
           />
@@ -377,19 +377,19 @@ export function ToolsExplorer() {
                         {output}
                         {generating ? (
                           <span className="ml-0.5 inline-block w-1 animate-pulse text-violet-soft">
-                            ▍
+                            â–
                           </span>
                         ) : null}
                       </>
                     ) : generating ? (
-                      "Menyusun hasil…"
+                      "Menyusun hasilâ€¦"
                     ) : null}
                   </div>
                   <div className="border-t border-violet/15 px-3.5 py-2 text-[9.5px] text-faint">
                     {toolError ? (
                       <span className="text-red-300">{toolError}</span>
                     ) : (
-                      "Dihasilkan AI · periksa dan edit sebelum dipakai."
+                      "Dihasilkan AI Â· periksa dan edit sebelum dipakai."
                     )}
                   </div>
                 </div>
@@ -407,11 +407,11 @@ export function ToolsExplorer() {
                   className="group w-full sm:ml-auto sm:w-auto"
                 >
                   <Sparkles className="size-3.5" />
-                  {generating ? "Menyusun…" : activeTool.cta}
+                  {generating ? "Menyusunâ€¦" : activeTool.cta}
                 </Button>
               </div>
               <p className="mt-2 text-center text-[9px] text-faint/70 sm:hidden">
-                Hasil dibuat oleh AI · periksa sebelum dipakai
+                Hasil dibuat oleh AI Â· periksa sebelum dipakai
               </p>
             </div>
           </div>
