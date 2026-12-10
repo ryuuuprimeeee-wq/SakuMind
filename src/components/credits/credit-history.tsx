@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Coins, Image as ImageIcon, MessageSquare, RefreshCw } from "lucide-react";
@@ -108,7 +108,7 @@ export function CreditHistory() {
   const balance = credits?.balance ?? 0;
   const allowance = credits?.monthlyAllowance ?? 2000;
   const used = Math.max(0, allowance - balance);
-  const percent = allowance > 0 ? Math.min(100, Math.max(0, (balance / allowance) * 100)) : 0;
+  const percent = allowance > 0 ? Math.min(100, Math.max(0, (used / allowance) * 100)) : 0;
 
   return (
     <div className="space-y-4">
@@ -118,10 +118,10 @@ export function CreditHistory() {
             <div>
               <p className="text-[11px] font-medium tracking-[0.12em] text-faint uppercase">Saldo kredit</p>
               <p className="mt-2 text-[30px] font-semibold tracking-[-0.04em] text-ink tabular-nums">
-                {creditsLoading ? "..." : formatCredits(balance)}
+                {creditsLoading ? "..." : formatCredits(used)}
                 <span className="ml-2 text-[14px] font-medium text-muted">/ {formatCredits(allowance)}</span>
               </p>
-              <p className="mt-1 text-[12px] text-muted">Kredit tersisa bulan ini ({credits?.planLabel ?? "Paket Gratis"}).</p>
+              <p className="mt-1 text-[12px] text-muted">Kredit terpakai bulan ini ({credits?.planLabel ?? "Paket Gratis"}).</p>
             </div>
             <span className="flex size-10 items-center justify-center rounded-xl border border-violet/20 bg-violet/10 text-violet-soft">
               <Coins className="size-4.5" />
@@ -197,7 +197,7 @@ export function CreditHistory() {
                           {featureLabel(tx)}
                         </span>
                       </td>
-                      <td className="px-5 py-3 text-[11px] text-muted">{tx.model || "—"}</td>
+                      <td className="px-5 py-3 text-[11px] text-muted">{tx.model || "â€”"}</td>
                       <td className="px-5 py-3 text-[11px] font-medium whitespace-nowrap">
                         {tx.type === "reset" ? (
                           <span className="text-emerald-300">Reset ke {formatCredits(tx.balance_after)}</span>
@@ -214,7 +214,7 @@ export function CreditHistory() {
                         )}
                       </td>
                       <td className="px-5 py-3 text-[11px] whitespace-nowrap text-muted tabular-nums">
-                        {formatCredits(tx.balance_before)} → {formatCredits(tx.balance_after)}
+                        {formatCredits(tx.balance_before)} â†’ {formatCredits(tx.balance_after)}
                       </td>
                       <td className="px-5 py-3">
                         <Badge variant={statusVariant(tx.status)} dot>
@@ -232,3 +232,4 @@ export function CreditHistory() {
     </div>
   );
 }
+

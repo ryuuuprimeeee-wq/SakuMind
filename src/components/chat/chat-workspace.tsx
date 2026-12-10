@@ -89,7 +89,10 @@ export function ChatWorkspace() {
 
   const MAX_ATTACHMENTS = 4;
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const MAX_DOC_BYTES = 6 * 1024 * 1024;
   const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+  const ALLOWED_DOC_MIME = new Set(["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/csv", "application/csv", "text/markdown", "application/json"]);
+  const ALLOWED_DOC_EXT = new Set([".pdf", ".docx", ".txt", ".csv", ".md", ".json"]);
 
   const active = conversations.find((item) => item.id === activeId) ?? conversations[0];
   const messages = active.messages;
@@ -198,24 +201,37 @@ export function ChatWorkspace() {
     }
   }
 
+  function extOf(name: string) {
+    const m = name.toLowerCase().match(/\.[a-z0-9]+$/);
+    return m?.[0] ?? "";
+  }
+
   async function readFileAsAttachment(file: File): Promise<ChatAttachment> {
     const mimeType = file.type.toLowerCase();
-    if (!ALLOWED_IMAGE_MIME.has(mimeType)) {
-      throw new Error("Format gambar tidak didukung. Gunakan JPG, PNG, atau WEBP.");
+    const ext = extOf(file.name);
+    const isImage = ALLOWED_IMAGE_MIME.has(mimeType) || [".jpg", ".jpeg", ".png", ".webp"].includes(ext);
+    const isDoc = ALLOWED_DOC_MIME.has(mimeType) || ALLOWED_DOC_EXT.has(ext);
+
+    if (!isImage && !isDoc) {
+      throw new Error("Format file tidak didukung. Gunakan gambar, PDF, DOCX, TXT, atau CSV.");
     }
-    if (file.size > MAX_IMAGE_BYTES) {
+    if (isImage && file.size > MAX_IMAGE_BYTES) {
       throw new Error(`Ukuran ${file.name} terlalu besar (maks 4MB).`);
+    }
+    if (isDoc && file.size > MAX_DOC_BYTES) {
+      throw new Error(`Ukuran ${file.name} terlalu besar (maks 6MB).`);
     }
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result ?? ""));
-      reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+      reader.onerror = () => reject(new Error("Gagal membaca file."));
       reader.readAsDataURL(file);
     });
-    if (!dataUrl.startsWith("data:image/")) {
-      throw new Error("File gambar tidak valid.");
+    if (!dataUrl.startsWith("data:")) {
+      throw new Error("File tidak valid.");
     }
-    return { name: file.name || "image", mimeType, dataUrl };
+    const normalizedMime = mimeType || (ext === ".pdf" ? "application/pdf" : ext === ".docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : ext === ".csv" ? "text/csv" : ext === ".txt" ? "text/plain" : "application/octet-stream");
+    return { name: file.name || "file", mimeType: normalizedMime, dataUrl };
   }
 
   async function addFiles(files: FileList | File[]) {
@@ -246,8 +262,8 @@ export function ChatWorkspace() {
     const value = prompt.trim();
     if (!value || busy || !active) return;
     const imageCost = 50;
-    if ((credits?.balance ?? 0) < imageCost) {
-      setError(`Kredit Anda tidak cukup untuk membuat gambar. Dibutuhkan ${imageCost} kredit.`);
+    if (credits && credits.balance < imageCost) {
+      setError(`Kredit Anda tidak cukup untuk membuat gambar. Dibutuhkan ${imageCost} kredit, saldo Anda ${credits.balance} kredit.`);
       return;
     }
 
@@ -331,7 +347,7 @@ export function ChatWorkspace() {
     const value = text.trim();
     const hasAttachments = pendingAttachments.length > 0;
     if ((!value && !hasAttachments) || busy || !active) return;
-    if ((credits?.balance ?? 0) < 1) {
+    if (credits && credits.balance < 1) {
       setError("Kredit Anda habis. Tingkatkan paket atau tunggu reset bulanan.");
       return;
     }
@@ -638,16 +654,23 @@ export function ChatWorkspace() {
                       <div className="rounded-2xl rounded-tr-md border border-white/[0.08] bg-white/[0.055] px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-line text-ink/90">
                         {message.attachments && message.attachments.length > 0 ? (
                           <div className="mb-2 flex flex-wrap gap-2">
-                            {message.attachments.map((att, i) => (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                key={`${message.id}-att-${i}`}
-                                src={att.dataUrl}
-                                alt={att.name}
-                                className="h-20 w-20 rounded-lg border border-white/[0.08] object-cover"
-                                loading="lazy"
-                              />
-                            ))}
+                            {message.attachments.map((att, i) => {
+                              const isImage = att.mimeType.startsWith("image/");
+                              return isImage ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  key={`${message.id}-att-${i}`}
+                                  src={att.dataUrl}
+                                  alt={att.name}
+                                  className="h-20 w-20 rounded-lg border border-white/[0.08] object-cover"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div key={`${message.id}-att-${i}`} className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-2 text-[10px] text-muted">
+                                  <span className="font-medium text-ink/90">{att.name}</span>
+                                </div>
+                              );
+                            })}
                           </div>
                         ) : null}
                         {message.content}
@@ -720,20 +743,29 @@ export function ChatWorkspace() {
             >
               {pendingAttachments.length > 0 ? (
                 <div className="mb-2 flex flex-wrap gap-2 px-1 pt-1">
-                  {pendingAttachments.map((att, i) => (
-                    <div key={`${att.name}-${i}`} className="group relative">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={att.dataUrl} alt={att.name} className="h-16 w-16 rounded-lg border border-white/[0.1] object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => removeAttachment(i)}
-                        className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-[#1a1a22] border border-white/10 text-muted hover:text-ink"
-                        aria-label={`Hapus ${att.name}`}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </div>
-                  ))}
+                  {pendingAttachments.map((att, i) => {
+                    const isImage = att.mimeType.startsWith("image/");
+                    return (
+                      <div key={`${att.name}-${i}`} className="group relative">
+                        {isImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={att.dataUrl} alt={att.name} className="h-16 w-16 rounded-lg border border-white/[0.1] object-cover" />
+                        ) : (
+                          <div className="flex h-16 min-w-[120px] max-w-[180px] items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 pr-6">
+                            <span className="truncate text-[10px] text-muted">{att.name}</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeAttachment(i)}
+                          className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-[#1a1a22] border border-white/10 text-muted hover:text-ink"
+                          aria-label={`Hapus ${att.name}`}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
               <textarea
@@ -755,7 +787,7 @@ export function ChatWorkspace() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/webp,.pdf,.docx,.txt,.csv,.md,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/csv"
                   multiple
                   className="hidden"
                   onChange={(e) => { if (e.target.files) void addFiles(e.target.files); }}
@@ -765,8 +797,8 @@ export function ChatWorkspace() {
                   onClick={() => fileInputRef.current?.click()}
                   disabled={busy || composerMode === "image"}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2.5 text-[10px] font-medium text-faint transition-colors hover:text-muted disabled:opacity-50"
-                  aria-label="Upload gambar"
-                  title="Upload gambar (Vision AI)"
+                  aria-label="Upload file"
+                  title="Upload gambar atau dokumen"
                 >
                   <Paperclip className="size-3.5" />
                   Upload
@@ -830,7 +862,7 @@ export function ChatWorkspace() {
               { label: "Model", value: modelLabel },
               { label: "Pesan", value: String(messages.length) },
               { label: "Perkiraan", value: `~${approxTokens} token` },
-              { label: "Kredit", value: credits ? `${new Intl.NumberFormat("id-ID").format(credits.balance)} / ${new Intl.NumberFormat("id-ID").format(credits.monthlyAllowance)}` : "..." },
+              { label: "Kredit", value: credits ? `${new Intl.NumberFormat("id-ID").format(Math.max(0, credits.monthlyAllowance - credits.balance))} / ${new Intl.NumberFormat("id-ID").format(credits.monthlyAllowance)}` : "..." },
             ].map((row) => (
               <div key={row.label} className="flex items-center justify-between text-[10.5px]">
                 <dt className="text-faint">{row.label}</dt>

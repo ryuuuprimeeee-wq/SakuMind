@@ -22,10 +22,11 @@ function formatCredits(value: number) {
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user } = useAuthUser();
-  const { credits, loading } = useCredits();
+  const { credits, loading, error } = useCredits();
   const balance = credits?.balance ?? 0;
   const allowance = credits?.monthlyAllowance ?? 2000;
-  const remainingPercent = allowance > 0 ? Math.min(100, Math.max(0, (balance / allowance) * 100)) : 0;
+  const used = Math.max(0, allowance - balance);
+  const usedPercent = allowance > 0 ? Math.min(100, Math.max(0, (used / allowance) * 100)) : 0;
   const planLabel = credits?.planLabel ?? "Paket Gratis";
 
   return (
@@ -127,10 +128,12 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             </span>
           </div>
           <p className="mt-2 text-[13px] font-semibold tracking-tight text-ink tabular-nums">
-            {loading ? "Memuat..." : `${formatCredits(balance)} / ${formatCredits(allowance)}`}
+            {loading ? "Memuat..." : error ? `— / ${formatCredits(allowance)}` : `${formatCredits(used)} / ${formatCredits(allowance)}`}
           </p>
-          <p className="mt-0.5 text-[10.5px] text-faint">Kredit tersisa bulan ini</p>
-          <Progress value={remainingPercent} className="mt-2.5 h-1" aria-label="Sisa kredit bulan ini" />
+          <p className="mt-0.5 text-[10.5px] text-faint">
+            {error ? "Kredit belum bisa dimuat" : "Kredit terpakai bulan ini"}
+          </p>
+          <Progress value={usedPercent} className="mt-2.5 h-1" aria-label="Kredit terpakai bulan ini" />
           <div className="mt-2.5 flex items-center justify-between gap-2">
             <Link
               href="/credits"

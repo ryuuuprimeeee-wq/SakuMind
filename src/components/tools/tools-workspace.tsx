@@ -42,10 +42,12 @@ import {
   type ToolModeId,
 } from "@/lib/ai/models";
 import { ChatRequestError, streamChat } from "@/lib/ai/stream-client";
+import { AttachmentButton, AttachmentPreview, pickAttachments } from "@/components/chat/attachment-picker";
+import type { ChatAttachment } from "@/lib/data/content";
 import { cn } from "@/lib/utils";
 
 type Role = "user" | "assistant";
-type ChatMessage = { id: string; role: Role; content: string };
+type ChatMessage = { id: string; role: Role; content: string; attachments?: ChatAttachment[] };
 type ChatStatus = "idle" | "waiting" | "streaming";
 
 const modeIcons: Record<ToolModeId, typeof Sparkles> = {
@@ -95,6 +97,7 @@ export function ToolsWorkspace() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [modeQuery, setModeQuery] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -178,7 +181,7 @@ export function ToolsWorkspace() {
     if (pendingId) removeEmptyAssistant(pendingId);
   }
 
-  async function run(history: ChatMessage[], assistantId: string) {
+  async function run(history: ChatMessage[], assistantId: string, attachments?: ChatAttachment[]) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -191,6 +194,7 @@ export function ToolsWorkspace() {
         messages: history.map(({ role: msgRole, content }) => ({ role: msgRole, content })),
         model: DEFAULT_MODEL_ID,
         mode,
+        attachments: attachments?.map((a) => ({ dataUrl: a.dataUrl, mimeType: a.mimeType, name: a.name })),
         signal: controller.signal,
         onDelta: (text) => {
           setStatus((current) => (current === "waiting" ? "streaming" : current));
@@ -218,15 +222,23 @@ export function ToolsWorkspace() {
 
   function send(text: string) {
     const value = text.trim();
-    if (!value || busy) return;
+    const hasAttachments = pendingAttachments.length > 0;
+    if ((!value && !hasAttachments) || busy) return;
 
-    const userMessage: ChatMessage = { id: nextMessageId("user"), role: "user", content: value };
+    const attachments = hasAttachments ? [...pendingAttachments] : undefined;
+    const userMessage: ChatMessage = {
+      id: nextMessageId("user"),
+      role: "user",
+      content: value || "Tolong analisis lampiran ini.",
+      attachments,
+    };
     const assistantId = nextMessageId("assistant");
     const history = [...messages, userMessage];
 
     setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
     setInput("");
-    void run(history, assistantId);
+    setPendingAttachments([]);
+    void run(history, assistantId, attachments);
   }
 
   function regenerate() {
@@ -483,6 +495,16 @@ export function ToolsWorkspace() {
                 <div key={message.id} className="flex justify-end">
                   <div className="flex max-w-[88%] items-start gap-2.5 sm:max-w-[78%]">
                     <div className="rounded-2xl rounded-tr-md border border-white/[0.08] bg-white/[0.055] px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink/90">
+                      {message.attachments && message.attachments.length > 0 ? (
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          {message.attachments.map((att, i) => att.mimeType.startsWith("image/") ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img key={i} src={att.dataUrl} alt={att.name} className="h-20 w-20 rounded-lg border border-white/[0.08] object-cover" />
+                          ) : (
+                            <div key={i} className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-2 text-[10px] text-muted">{att.name}</div>
+                          ))}
+                        </div>
+                      ) : null}
                       {message.content}
                     </div>
                     <Avatar name={user.name} size="sm" className="mt-0.5 hidden sm:inline-flex" />
@@ -542,6 +564,7 @@ export function ToolsWorkspace() {
           ) : null}
 
           <div className="rounded-2xl border border-white/[0.1] bg-white/[0.035] p-2 shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_10px_30px_-20px_rgba(0,0,0,0.8)] transition-colors focus-within:border-violet/35">
+            <AttachmentPreview attachments={pendingAttachments} onRemove={(i) => setPendingAttachments((cur) => cur.filter((_, idx) => idx !== i))} />
             <textarea
               ref={inputRef}
               value={input}
@@ -558,6 +581,14 @@ export function ToolsWorkspace() {
               className="max-h-40 min-h-[42px] w-full resize-none bg-transparent px-2 py-2 text-[12.5px] leading-relaxed text-ink outline-none placeholder:text-faint"
             />
             <div className="flex items-center gap-2 px-1">
+              <AttachmentButton
+                disabled={busy}
+                onFiles={(files) => {
+                  void pickAttachments(files, pendingAttachments.length)
+                    .then((next) => setPendingAttachments((cur) => [...cur, ...next].slice(0, 4)))
+                    .catch((e) => setError(e instanceof Error ? e.message : "Gagal menambahkan file."));
+                }}
+              />
               <span className="ml-1 hidden text-[9px] text-faint sm:block">Enter untuk kirim · Shift+Enter untuk baris baru</span>
               {busy ? (
                 <button
@@ -573,7 +604,7 @@ export function ToolsWorkspace() {
                 <button
                   type="button"
                   onClick={() => send(input)}
-                  disabled={!input.trim()}
+                  disabled={(!input.trim() && pendingAttachments.length === 0) || busy}
                   className="ml-auto flex size-8 items-center justify-center rounded-lg bg-linear-to-b from-violet-500 to-violet-700 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset] transition-all hover:from-violet-400 hover:to-violet-600 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Kirim pesan"
                 >
@@ -590,3 +621,4 @@ export function ToolsWorkspace() {
     </div>
   );
 }
+

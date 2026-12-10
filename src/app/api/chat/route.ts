@@ -9,6 +9,7 @@ import {
   reserveCredits,
 } from "@/lib/credits/server";
 import { calculateChatCredits, estimateChatCredits } from "@/lib/credits/costs";
+import { parseIncomingAttachments, type ParsedAttachment } from "@/lib/ai/attachments";
 
 export const maxDuration = 60;
 
@@ -33,14 +34,8 @@ type UsageNumbers = {
   totalTokens: number | null;
 };
 
-type ImageAttachment = {
-  dataUrl: string;
-  mimeType: string;
-  name: string;
-};
-
 type PreparedMessage = {
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "system";
   content:
     | string
     | Array<
@@ -49,12 +44,7 @@ type PreparedMessage = {
       >;
 };
 
-const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4MB per image
-const MAX_IMAGES = 4;
-
 function logAiEvent(event: string, data: Record<string, unknown>) {
-  // Safe diagnostic log: never include secrets or user content.
   console.info(`[saku-ai] ${event}`, JSON.stringify(data));
 }
 
@@ -74,78 +64,34 @@ function readConfig(): AiConfig {
     .split(",")
     .map((model) => model.trim())
     .filter((model) => model.length > 0);
-
   return { baseUrl, apiKey: process.env.NINEROUTER_API_KEY?.trim() ?? "", envModel, envFallbacks, visionModel, visionFallbacks };
 }
 
 function candidateModels(requested: unknown, config: AiConfig, hasImages: boolean): string[] {
   const preset = getChatModel(requested);
   const list: string[] = [];
-
   if (hasImages) {
     if (config.visionModel) list.push(config.visionModel);
     list.push(...config.visionFallbacks);
-    // Fallback: env model only when no explicit vision model is configured.
     if (!config.visionModel && config.envModel) list.push(config.envModel);
   } else {
     list.push(...preset.upstream);
-    if (!isChatModelId(requested) && config.envModel) {
-      list.unshift(config.envModel);
-    }
+    if (!isChatModelId(requested) && config.envModel) list.unshift(config.envModel);
     list.push(...config.envFallbacks);
   }
-
   return Array.from(new Set(list.filter(Boolean)));
 }
 
 function mapUpstreamError(status: number, rawBody: string): Omit<ErrorInfo, "status"> {
   const body = rawBody.toLowerCase();
-
-  if (status === 401 || status === 403) {
-    return {
-      code: "unauthorized",
-      message: "Kunci akses AI ditolak atau tidak valid. Periksa NINEROUTER_API_KEY di server.",
-    };
-  }
-  if (status === 404) {
-    return {
-      code: "model_missing",
-      message: "Model AI tidak ditemukan di provider. Periksa konfigurasi model.",
-    };
-  }
-  if (status === 402 || (body.includes("insufficient") && body.includes("credit"))) {
-    return {
-      code: "provider_quota",
-      message: "Saldo/kredit provider AI tidak mencukupi. Periksa billing provider.",
-    };
-  }
-  if (
-    status === 429 ||
-    body.includes("rate_limit") ||
-    body.includes("rate limit") ||
-    body.includes("free usage limit") ||
-    body.includes("monthly_request_count") ||
-    body.includes("reached the limit") ||
-    body.includes("too many requests")
-  ) {
-    return {
-      code: "rate_limit",
-      message: "Batas pemakaian provider AI tercapai (rate limit). Tunggu sebentar atau ganti model.",
-    };
-  }
-  if (status === 408 || body.includes("timeout") || body.includes("timed out")) {
-    return { code: "timeout", message: "Permintaan ke AI timeout. Coba lagi atau kirim pesan yang lebih singkat." };
-  }
-  if (status === 503 || status === 502 || body.includes("model is unavailable") || body.includes("no provider")) {
-    return { code: "provider_unavailable", message: "Provider/model AI sedang tidak tersedia. Coba lagi sebentar atau pilih model lain." };
-  }
+  if (status === 401 || status === 403) return { code: "unauthorized", message: "Kunci akses AI ditolak atau tidak valid. Periksa NINEROUTER_API_KEY di server." };
+  if (status === 404) return { code: "model_missing", message: "Model AI tidak ditemukan di provider. Periksa konfigurasi model." };
+  if (status === 402 || (body.includes("insufficient") && body.includes("credit"))) return { code: "provider_quota", message: "Saldo/kredit provider AI tidak mencukupi. Periksa billing provider." };
+  if (status === 429 || body.includes("rate_limit") || body.includes("rate limit") || body.includes("too many requests") || body.includes("free usage limit") || body.includes("reached the limit")) return { code: "rate_limit", message: "Batas pemakaian provider AI tercapai (rate limit). Tunggu sebentar atau ganti model." };
+  if (status === 408 || body.includes("timeout") || body.includes("timed out")) return { code: "timeout", message: "Permintaan ke AI timeout. Coba lagi atau kirim pesan yang lebih singkat." };
+  if (status === 503 || status === 502 || body.includes("model is unavailable") || body.includes("no provider")) return { code: "provider_unavailable", message: "Provider/model AI sedang tidak tersedia. Coba lagi sebentar atau pilih model lain." };
   if (status === 400) {
-    if (body.includes("image") || body.includes("vision") || body.includes("multimodal") || body.includes("unsupported")) {
-      return {
-        code: "vision_unsupported",
-        message: "Model yang dipilih belum mendukung input gambar. Set NINEROUTER_VISION_MODEL ke model vision yang tersedia.",
-      };
-    }
+    if (body.includes("image") || body.includes("vision") || body.includes("multimodal") || body.includes("unsupported")) return { code: "vision_unsupported", message: "Model yang dipilih belum mendukung input gambar. Set NINEROUTER_VISION_MODEL ke model vision yang tersedia." };
     return { code: "bad_request", message: "Permintaan ke model AI tidak valid. Coba ubah pesan, ukuran gambar, atau model." };
   }
   return { code: "upstream_error", message: "Layanan AI sedang bermasalah. Coba lagi sebentar." };
@@ -166,10 +112,7 @@ function extractTextContent(value: unknown): string {
   if (Array.isArray(value)) {
     let out = "";
     for (const part of value) {
-      if (typeof part === "string") {
-        out += part;
-        continue;
-      }
+      if (typeof part === "string") { out += part; continue; }
       if (!part || typeof part !== "object") continue;
       const rec = part as Record<string, unknown>;
       if (typeof rec.text === "string") out += rec.text;
@@ -208,57 +151,34 @@ function extractChunkError(chunk: Record<string, unknown>): string | null {
   return msg || code || "provider_error";
 }
 
-function parseDataUrlImage(dataUrl: string): { mimeType: string; bytes: number } | null {
-  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/);
-  if (!match) return null;
-  const mimeType = match[1].toLowerCase();
-  const b64 = match[2].replace(/\s/g, "");
-  const bytes = Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
-  return { mimeType, bytes };
-}
-
-function readAttachments(input: unknown): { attachments: ImageAttachment[]; error?: string } {
-  if (!Array.isArray(input)) return { attachments: [] };
-  const attachments: ImageAttachment[] = [];
-  for (const item of input) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    const dataUrl = typeof rec.dataUrl === "string" ? rec.dataUrl : "";
-    const name = typeof rec.name === "string" ? rec.name.slice(0, 120) : "image";
-    if (!dataUrl) continue;
-    const parsed = parseDataUrlImage(dataUrl);
-    if (!parsed) return { attachments: [], error: "Format gambar tidak valid. Gunakan JPG, PNG, atau WEBP." };
-    if (!ALLOWED_IMAGE_MIME.has(parsed.mimeType)) {
-      return { attachments: [], error: "Tipe gambar tidak didukung. Gunakan JPG, PNG, atau WEBP." };
-    }
-    if (parsed.bytes > MAX_IMAGE_BYTES) {
-      return { attachments: [], error: `Ukuran gambar terlalu besar (maks ${Math.floor(MAX_IMAGE_BYTES / (1024 * 1024))}MB per gambar).` };
-    }
-    attachments.push({ dataUrl, mimeType: parsed.mimeType, name });
-    if (attachments.length > MAX_IMAGES) {
-      return { attachments: [], error: `Maksimal ${MAX_IMAGES} gambar per pesan.` };
-    }
-  }
-  return { attachments };
-}
-
-function buildMessages(systemPrompt: string, history: Array<{ role: "user" | "assistant"; content: string }>, attachments: ImageAttachment[]) {
+function buildMessages(systemPrompt: string, history: Array<{ role: "user" | "assistant"; content: string }>, attachments: ParsedAttachment[]) {
+  const images = attachments.filter((a) => a.kind === "image" && a.dataUrl);
+  const docs = attachments.filter((a) => a.kind === "document" && a.text);
   const out: PreparedMessage[] = [];
   for (let i = 0; i < history.length; i++) {
     const turn = history[i];
     const isLastUser = turn.role === "user" && i === history.length - 1;
-    if (isLastUser && attachments.length > 0) {
-      const parts: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "auto" } }> = [];
-      parts.push({ type: "text", text: turn.content.trim() || "Tolong analisis gambar ini." });
-      for (const img of attachments) {
-        parts.push({ type: "image_url", image_url: { url: img.dataUrl, detail: "auto" } });
+    if (isLastUser && (images.length > 0 || docs.length > 0)) {
+      const textParts: string[] = [];
+      const userText = turn.content.trim() || (images.length > 0 ? "Tolong analisis lampiran ini." : "Tolong analisis dokumen ini.");
+      textParts.push(userText);
+      if (docs.length > 0) {
+        const docBlock = docs.map((d, idx) => "### Dokumen " + (idx + 1) + ": " + d.name + "\n" + d.text).join("\n\n");
+        textParts.push("Gunakan isi dokumen berikut sebagai sumber utama jika relevan. Jangan mengarang isi dokumen.\n\n" + docBlock);
       }
-      out.push({ role: "user", content: parts });
+      if (images.length > 0) {
+        const parts: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "auto" } }> = [];
+        parts.push({ type: "text", text: textParts.join("\n\n") });
+        for (const img of images) parts.push({ type: "image_url", image_url: { url: img.dataUrl as string, detail: "auto" } });
+        out.push({ role: "user", content: parts });
+      } else {
+        out.push({ role: "user", content: textParts.join("\n\n") });
+      }
     } else {
       out.push({ role: turn.role, content: turn.content });
     }
   }
-  return [{ role: "system" as const, content: systemPrompt }, ...out];
+  return [{ role: "system", content: systemPrompt }, ...out];
 }
 
 function streamResponse(args: {
@@ -278,11 +198,7 @@ function streamResponse(args: {
       const reader = source.getReader();
       const decoder = new TextDecoder();
       const send = (event: string, data: unknown) => {
-        try {
-          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-        } catch {
-          // client disconnected
-        }
+        try { controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { /* client disconnected */ }
       };
 
       let buffer = "";
@@ -338,11 +254,7 @@ function streamResponse(args: {
         if (settled) return;
         settled = true;
         try {
-          const result = await refundCreditReservation({
-            transactionId: reservation.transactionId,
-            userId: reservation.userId,
-            reason,
-          });
+          const result = await refundCreditReservation({ transactionId: reservation.transactionId, userId: reservation.userId, reason });
           send("credits", { balance: result.balance, charged: 0, refunded: result.refunded });
         } catch {
           // best effort
@@ -366,18 +278,10 @@ function streamResponse(args: {
             if (!line.startsWith("data:")) continue;
             const payload = line.slice(5).trim();
             if (!payload) continue;
-            if (payload === "[DONE]") {
-              buffer = "";
-              newlineIndex = -1;
-              break;
-            }
+            if (payload === "[DONE]") { buffer = ""; newlineIndex = -1; break; }
 
             let chunk: Record<string, unknown>;
-            try {
-              chunk = JSON.parse(payload) as Record<string, unknown>;
-            } catch {
-              continue;
-            }
+            try { chunk = JSON.parse(payload) as Record<string, unknown>; } catch { continue; }
 
             if (typeof chunk.model === "string") upstreamModel = chunk.model;
             const parsedUsage = readUsage(chunk.usage);
@@ -388,39 +292,22 @@ function streamResponse(args: {
             if (fr) finishReason = fr;
 
             const text = extractDeltaText(chunk);
-            if (text) {
-              receivedChars += text.length;
-              send("delta", { text });
-            }
+            if (text) { receivedChars += text.length; send("delta", { text }); }
           }
         }
 
-        logAiEvent("stream_complete", {
-          model: upstreamModel,
-          chars: receivedChars,
-          finishReason,
-          durationMs: Date.now() - startedAt,
-          hadUsage: Boolean(usage),
-          providerError: providerError ? "yes" : "no",
-        });
+        logAiEvent("stream_complete", { model: upstreamModel, chars: receivedChars, finishReason, durationMs: Date.now() - startedAt, hadUsage: Boolean(usage), providerError: providerError ? "yes" : "no" });
 
         if (receivedChars === 0) {
           await settleFailure("empty_response");
-          const message =
-            providerError
-              ? `Model AI mengembalikan error: ${providerError}`
-              : "AI tidak menghasilkan jawaban. Coba lagi atau pilih model lain.";
+          const message = providerError ? `Model AI mengembalikan error: ${providerError}` : "AI tidak menghasilkan jawaban. Coba lagi atau pilih model lain.";
           send("error", { code: "empty_response", message });
         } else {
           await settleSuccess();
           send("done", { model: upstreamModel, chars: receivedChars, usage, finishReason });
         }
       } catch {
-        logAiEvent("stream_error", {
-          model: upstreamModel,
-          durationMs: Date.now() - startedAt,
-          aborted: signal.aborted,
-        });
+        logAiEvent("stream_error", { model: upstreamModel, durationMs: Date.now() - startedAt, aborted: signal.aborted });
         if (signal.aborted) {
           await settleFailure("cancelled");
         } else {
@@ -433,21 +320,13 @@ function streamResponse(args: {
         try { reader.releaseLock(); } catch { /* ignore */ }
       }
     },
-    cancel() {
-      source.cancel().catch(() => {});
-    },
+    cancel() { source.cancel().catch(() => {}); },
   });
 
   return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
+    headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" },
   });
 }
-
 export async function POST(request: Request) {
   const startedAt = Date.now();
   const supabase = await createSupabaseServerClient();
@@ -465,13 +344,13 @@ export async function POST(request: Request) {
 
   const record = (body ?? {}) as Record<string, unknown>;
   const history = prepareHistory(record.messages);
-  const { attachments, error: attachmentError } = readAttachments(record.attachments);
+  const { attachments, error: attachmentError } = await parseIncomingAttachments(record.attachments);
   if (attachmentError) return jsonError(400, "invalid_attachment", attachmentError);
   if (history.length === 0 && attachments.length === 0) {
     return jsonError(400, "empty_message", "Pesan tidak boleh kosong.");
   }
   if (history.length === 0 && attachments.length > 0) {
-    history.push({ role: "user", content: "Tolong analisis gambar ini." });
+    history.push({ role: "user", content: attachments.some((a) => a.kind === "image") ? "Tolong analisis gambar ini." : "Tolong analisis dokumen ini." });
   }
 
   const config = readConfig();
@@ -479,7 +358,8 @@ export async function POST(request: Request) {
     return jsonError(503, "not_configured", "Layanan AI belum dikonfigurasi di server. Tambahkan NINEROUTER_API_KEY.");
   }
 
-  const hasImages = attachments.length > 0;
+  const hasImages = attachments.some((a) => a.kind === "image");
+  const hasDocs = attachments.some((a) => a.kind === "document");
   const models = candidateModels(record.model, config, hasImages);
   if (models.length === 0) {
     return jsonError(503, "not_configured", hasImages
@@ -491,7 +371,8 @@ export async function POST(request: Request) {
   const systemPrompt = getSystemPrompt(record.mode);
   const codingMode = isCodingMode(record.mode);
   const maxTokens = hasImages ? 2048 : codingMode ? 3072 : 2048;
-  const messageChars = history.reduce((sum, turn) => sum + turn.content.length, 0) + systemPrompt.length + attachments.length * 1200;
+  const docChars = attachments.filter((a) => a.kind === "document").reduce((sum, a) => sum + (a.text?.length ?? 0), 0);
+  const messageChars = history.reduce((sum, turn) => sum + turn.content.length, 0) + systemPrompt.length + attachments.filter((a)=>a.kind==="image").length * 1200 + Math.min(docChars, 20000);
   const reserveAmount = estimateChatCredits({ modelId: displayModel, messageChars, maxOutputTokens: maxTokens });
 
   let reservation: { transactionId: string; balanceAfter: number } | null = null;
@@ -507,9 +388,9 @@ export async function POST(request: Request) {
       userId: user.id,
       amount: reserveAmount,
       type: "chat",
-      feature: hasImages ? "chat_vision" : "chat",
+      feature: hasImages ? "chat_vision" : hasDocs ? "chat_document" : "chat",
       model: displayModel,
-      metadata: { mode: typeof record.mode === "string" ? record.mode : "general", reserveAmount, hasImages, imageCount: attachments.length },
+      metadata: { mode: typeof record.mode === "string" ? record.mode : "general", reserveAmount, hasImages, hasDocs, attachmentCount: attachments.length },
     });
     reservation = { transactionId: reserved.transactionId, balanceAfter: reserved.balanceAfter };
   } catch (error) {

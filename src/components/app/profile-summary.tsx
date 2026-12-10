@@ -15,11 +15,11 @@ function formatCredits(value: number) {
 
 export function ProfileSummary() {
   const { user } = useAuthUser();
-  const { credits, loading } = useCredits();
+  const { credits, loading, error } = useCredits();
   const balance = credits?.balance ?? 0;
   const allowance = credits?.monthlyAllowance ?? 2000;
   const used = Math.max(0, allowance - balance);
-  const remainingPercent = allowance > 0 ? Math.min(100, Math.max(0, (balance / allowance) * 100)) : 0;
+  const usedPercent = allowance > 0 ? Math.min(100, Math.max(0, (used / allowance) * 100)) : 0;
   const planLabel = credits?.planLabel ?? "Paket Gratis";
 
   return (
@@ -103,14 +103,14 @@ export function ProfileSummary() {
             <Badge variant="neutral">{planLabel.replace("Paket ", "") || "Gratis"}</Badge>
           </div>
           <p className="mt-3 text-[24px] leading-none font-semibold tracking-[-0.04em] text-ink tabular-nums">
-            {loading ? "..." : formatCredits(balance)}
+            {loading ? "..." : error ? "—" : `${formatCredits(used)} / ${formatCredits(allowance)}`}
           </p>
           <p className="mt-1 text-[10.5px] text-faint">
-            dari {formatCredits(allowance)} kredit / bulan
+            {error ? "Gagal memuat kredit" : "Kredit terpakai bulan ini"}
           </p>
-          <Progress value={remainingPercent} className="mt-3 h-1.5" aria-label="Sisa kredit" />
+          <Progress value={usedPercent} className="mt-3 h-1.5" aria-label="Kredit terpakai" />
           <div className="mt-2 flex items-center justify-between text-[9.5px] text-faint">
-            <span>Terpakai {formatCredits(used)} kredit</span>
+            <span>{error ? "Periksa konfigurasi Supabase" : `Sisa ${formatCredits(balance)} kredit`}</span>
             <span>{planLabel}</span>
           </div>
           <div className="mt-4 flex items-center gap-3">
