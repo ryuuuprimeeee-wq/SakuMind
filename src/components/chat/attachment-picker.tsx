@@ -1,11 +1,11 @@
-"use client";
+﻿"use client";
 
 import { Paperclip, X } from "lucide-react";
 import { useRef } from "react";
 import type { ChatAttachment } from "@/lib/data/content";
 import { cn } from "@/lib/utils";
 
-const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENTS = 5;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_DOC_BYTES = 6 * 1024 * 1024;
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -118,3 +118,4 @@ export function AttachmentPreview({
     </div>
   );
 }
+

@@ -87,7 +87,7 @@ export function ChatWorkspace() {
   const abortRef = useRef<AbortController | null>(null);
   const pendingRef = useRef<{ conversationId: string; assistantId: string } | null>(null);
 
-  const MAX_ATTACHMENTS = 4;
+  const MAX_ATTACHMENTS = 5;
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
   const MAX_DOC_BYTES = 6 * 1024 * 1024;
   const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -930,3 +930,5 @@ export function ChatWorkspace() {
     </div>
   );
 }
+
+

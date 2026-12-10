@@ -1,4 +1,4 @@
-import { createServerClient } from "@supabase/ssr";
+﻿import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "@/lib/supabase/config";
 
@@ -65,7 +65,10 @@ export const config = {
     "/profile/:path*",
     "/credits/:path*",
     "/credits",
+    "/upgrade/:path*",
+    "/upgrade",
     "/login",
     "/register",
   ],
 };
+

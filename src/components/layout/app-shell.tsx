@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -128,12 +128,15 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             </span>
           </div>
           <p className="mt-2 text-[13px] font-semibold tracking-tight text-ink tabular-nums">
-            {loading ? "Memuat..." : error ? `— / ${formatCredits(allowance)}` : `${formatCredits(used)} / ${formatCredits(allowance)}`}
+            {loading ? "Memuat..." : error ? `â€” / ${formatCredits(allowance)}` : `${formatCredits(used)} / ${formatCredits(allowance)}`}
           </p>
           <p className="mt-0.5 text-[10.5px] text-faint">
-            {error ? "Kredit belum bisa dimuat" : "Kredit terpakai bulan ini"}
+            {error ? "Kredit belum bisa dimuat" : "Kredit terpakai periode ini"}
           </p>
-          <Progress value={usedPercent} className="mt-2.5 h-1" aria-label="Kredit terpakai bulan ini" />
+          {credits?.periodEnd ? (
+            <p className="mt-1 text-[9.5px] text-faint">Reset: {new Date(credits.periodEnd).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</p>
+          ) : null}
+          <Progress value={usedPercent} className="mt-2.5 h-1" aria-label="Kredit terpakai periode ini" />
           <div className="mt-2.5 flex items-center justify-between gap-2">
             <Link
               href="/credits"
@@ -143,7 +146,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               Riwayat
             </Link>
             <Link
-              href="/settings"
+              href="/upgrade"
               onClick={onNavigate}
               className="inline-flex items-center gap-1 text-[11px] font-medium text-violet-soft transition-colors hover:text-white"
             >
@@ -271,3 +274,5 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+

@@ -13,6 +13,29 @@ import { parseIncomingAttachments, type ParsedAttachment } from "@/lib/ai/attach
 
 export const maxDuration = 60;
 
+// Gentle per-user rate limit (server-side). Configurable.
+const CHAT_RATE_LIMIT = {
+  maxRequests: Number(process.env.CHAT_RATE_LIMIT_MAX ?? 40), // messages per window
+  windowMs: Number(process.env.CHAT_RATE_LIMIT_WINDOW_MS ?? 5 * 60 * 1000), // 5 minutes
+};
+type RateBucket = { count: number; resetAt: number };
+const rateBuckets = new Map<string, RateBucket>();
+
+function checkRateLimit(userId: string): { ok: true } | { ok: false; retryAfterSec: number } {
+  const now = Date.now();
+  const key = userId;
+  const existing = rateBuckets.get(key);
+  if (!existing || existing.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + CHAT_RATE_LIMIT.windowMs });
+    return { ok: true };
+  }
+  if (existing.count >= CHAT_RATE_LIMIT.maxRequests) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+  }
+  existing.count += 1;
+  return { ok: true };
+}
+
 type AiConfig = {
   baseUrl: string;
   apiKey: string;
@@ -334,6 +357,11 @@ export async function POST(request: Request) {
 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return jsonError(401, "unauthorized", "Anda harus masuk untuk menggunakan AI.");
+
+  const rate = checkRateLimit(user.id);
+  if (!rate.ok) {
+    return jsonError(429, "rate_limited", `Terlalu banyak permintaan dalam waktu singkat. Coba lagi dalam ${rate.retryAfterSec} detik.`);
+  }
 
   let body: unknown;
   try {

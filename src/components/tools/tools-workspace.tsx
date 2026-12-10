@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { MarkdownMessage } from "@/components/chat/markdown-message";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
+import { useCredits } from "@/components/credits/credit-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { DEFAULT_MODEL_ID } from "@/lib/ai/models";
 import {
@@ -89,6 +90,7 @@ function createGreeting(mode: ToolModeId): ChatMessage {
 
 export function ToolsWorkspace() {
   const { user } = useAuthUser();
+  const { refresh: refreshCredits, setBalance } = useCredits();
   const [mode, setMode] = useState<ToolModeId>(DEFAULT_TOOL_MODE);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [createGreeting(DEFAULT_TOOL_MODE)]);
   const [input, setInput] = useState("");
@@ -200,7 +202,11 @@ export function ToolsWorkspace() {
           setStatus((current) => (current === "waiting" ? "streaming" : current));
           appendDelta(assistantId, text);
         },
+        onCredits: (next) => {
+          setBalance(next.balance);
+        },
       });
+      void refreshCredits();
       setStatus("idle");
     } catch (caught) {
       if (controller.signal.aborted) {
@@ -212,6 +218,7 @@ export function ToolsWorkspace() {
           ? caught.message
           : "Terjadi kesalahan saat menghubungi AI. Coba lagi.",
       );
+      void refreshCredits();
       setStatus("idle");
       removeEmptyAssistant(assistantId);
     } finally {

@@ -95,7 +95,7 @@ returns timestamptz
 language sql
 immutable
 as $$
-  select date_trunc('month', ts);
+  select ts;
 $$;
 
 create or replace function public.credit_period_end(ts timestamptz default now())
@@ -103,7 +103,7 @@ returns timestamptz
 language sql
 immutable
 as $$
-  select date_trunc('month', ts) + interval '1 month';
+  select ts + interval '24 hours';
 $$;
 
 -- Ensure account exists and reset if the monthly period has passed.
@@ -128,6 +128,16 @@ begin
   where user_id = p_user_id
   for update;
 
+  -- Normalize legacy monthly windows to 24-hour windows.
+  if (v_row.period_end - v_row.period_start) > interval '24 hours' then
+    update public.user_credits
+    set period_start = v_now,
+        period_end = v_now + interval '24 hours',
+        updated_at = v_now
+    where user_id = p_user_id
+    returning * into v_row;
+  end if;
+
   if v_row.period_end <= v_now then
     -- Record the reset. Balance is set to the plan allowance for the new period.
     insert into public.credit_transactions (
@@ -135,13 +145,13 @@ begin
     ) values (
       p_user_id,
       'reset',
-      'monthly_reset',
+      'period_reset',
       null,
       0,
       v_row.balance,
       v_row.monthly_allowance,
       'completed',
-      jsonb_build_object('previous_period_end', v_row.period_end, 'new_period_start', v_start, 'new_period_end', v_end)
+      jsonb_build_object('previous_period_end', v_row.period_end, 'new_period_start', v_start, 'new_period_end', v_end, 'period_hours', 24)
     );
 
     update public.user_credits

@@ -23,7 +23,7 @@ function formatDate(value: string) {
 }
 
 function featureLabel(tx: CreditTransactionItem) {
-  if (tx.type === "reset") return "Reset bulanan";
+  if (tx.type === "reset") return "Reset kredit (24 jam)";
   if (tx.type === "refund") return "Pengembalian kredit";
   if (tx.feature === "image_generation" || tx.type === "image") return "Pembuatan gambar";
   if (tx.feature === "chat" || tx.type === "chat") return "Chat AI";
@@ -136,9 +136,9 @@ export function CreditHistory() {
 
         <Card className="p-5">
           <p className="text-[11px] font-medium tracking-[0.12em] text-faint uppercase">Periode</p>
-          <p className="mt-3 text-[13px] font-medium text-ink">Reset bulanan otomatis</p>
+          <p className="mt-3 text-[13px] font-medium text-ink">Reset otomatis setiap 24 jam</p>
           <p className="mt-2 text-[11px] leading-relaxed text-muted">
-            Kredit gratis direset setiap periode bulanan. Penggunaan AI dicatat di server dan saldo tidak bisa menjadi negatif.
+            Kredit gratis direset otomatis setiap 24 jam. Penggunaan AI dicatat di server dan saldo tidak bisa menjadi negatif.
           </p>
           {credits?.periodEnd ? (
             <p className="mt-3 text-[10.5px] text-faint">
@@ -232,4 +232,5 @@ export function CreditHistory() {
     </div>
   );
 }
+
 

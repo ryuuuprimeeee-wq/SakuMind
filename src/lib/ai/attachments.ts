@@ -1,4 +1,4 @@
-export type IncomingAttachment = {
+﻿export type IncomingAttachment = {
   name: string;
   mimeType: string;
   dataUrl: string;
@@ -30,7 +30,7 @@ const DOC_EXT = new Set([".pdf", ".docx", ".txt", ".csv", ".md", ".json"]);
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_DOC_BYTES = 6 * 1024 * 1024;
-const MAX_IMAGES = 4;
+const MAX_IMAGES = 5;
 const MAX_DOCS = 3;
 const MAX_EXTRACTED_CHARS = 20000;
 
@@ -173,3 +173,4 @@ export async function parseIncomingAttachments(input: unknown): Promise<{ attach
 
   return { attachments };
 }
+

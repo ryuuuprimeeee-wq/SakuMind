@@ -1,5 +1,5 @@
--- SakuMind AI — Supabase schema
--- Run this in Supabase Dashboard → SQL Editor → New query → Run.
+﻿-- SakuMind AI â€” Supabase schema
+-- Run this in Supabase Dashboard â†’ SQL Editor â†’ New query â†’ Run.
 -- Safe to run more than once.
 
 -- ---------------------------------------------------------------------------
@@ -175,7 +175,7 @@ returns timestamptz
 language sql
 immutable
 as $$
-  select date_trunc('month', ts);
+  select ts;
 $$;
 
 create or replace function public.credit_period_end(ts timestamptz default now())
@@ -183,7 +183,7 @@ returns timestamptz
 language sql
 immutable
 as $$
-  select date_trunc('month', ts) + interval '1 month';
+  select ts + interval '24 hours';
 $$;
 
 -- Ensure account exists and reset if the monthly period has passed.
@@ -215,7 +215,7 @@ begin
     ) values (
       p_user_id,
       'reset',
-      'monthly_reset',
+      'period_reset',
       null,
       0,
       v_row.balance,
@@ -541,3 +541,4 @@ grant execute on function public.ensure_user_credits(uuid) to service_role;
 grant execute on function public.reserve_credits(uuid, integer, text, text, text, jsonb) to service_role;
 grant execute on function public.finalize_credit_usage(uuid, uuid, integer, text, integer, integer, integer, jsonb) to service_role;
 grant execute on function public.refund_credit_reservation(uuid, uuid, text) to service_role;
+

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { ArrowUpRight, BadgeCheck, CreditCard, Mail, ShieldCheck, User } from "lucide-react";
@@ -41,7 +41,7 @@ export function ProfileSummary() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-[18px] font-semibold tracking-tight text-ink">
-                {user.name || "Memuat akun…"}
+                {user.name || "Memuat akunâ€¦"}
               </h2>
               {user.authenticated ? (
                 <Badge variant="neutral" dot>
@@ -49,7 +49,7 @@ export function ProfileSummary() {
                 </Badge>
               ) : null}
             </div>
-            <p className="mt-1 truncate text-[12px] text-muted">{user.email || "—"}</p>
+            <p className="mt-1 truncate text-[12px] text-muted">{user.email || "â€”"}</p>
             <p className="mt-2 text-[11px] text-faint">{user.workspace}</p>
           </div>
         </div>
@@ -62,7 +62,7 @@ export function ProfileSummary() {
             <div className="min-w-0">
               <p className="text-[10px] text-faint">Email terdaftar</p>
               <p className="mt-0.5 truncate text-[11.5px] font-medium text-ink">
-                {user.email || "—"}
+                {user.email || "â€”"}
               </p>
             </div>
           </div>
@@ -103,10 +103,10 @@ export function ProfileSummary() {
             <Badge variant="neutral">{planLabel.replace("Paket ", "") || "Gratis"}</Badge>
           </div>
           <p className="mt-3 text-[24px] leading-none font-semibold tracking-[-0.04em] text-ink tabular-nums">
-            {loading ? "..." : error ? "—" : `${formatCredits(used)} / ${formatCredits(allowance)}`}
+            {loading ? "..." : error ? "â€”" : `${formatCredits(used)} / ${formatCredits(allowance)}`}
           </p>
           <p className="mt-1 text-[10.5px] text-faint">
-            {error ? "Gagal memuat kredit" : "Kredit terpakai bulan ini"}
+            {error ? "Gagal memuat kredit" : "Kredit terpakai periode ini"}
           </p>
           <Progress value={usedPercent} className="mt-3 h-1.5" aria-label="Kredit terpakai" />
           <div className="mt-2 flex items-center justify-between text-[9.5px] text-faint">
@@ -138,3 +138,5 @@ export function ProfileSummary() {
     </div>
   );
 }
+
+

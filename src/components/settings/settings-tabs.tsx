@@ -1,5 +1,6 @@
-"use client";
+﻿"use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   Bell,
@@ -246,8 +247,8 @@ export function SettingsTabs() {
                     <select id="language" defaultValue="id" className={cn(selectClass, "pr-9")}>
                       <option value="id">Bahasa Indonesia</option>
                       <option value="en">English</option>
-                      <option value="ja">日本語</option>
-                      <option value="es">Español</option>
+                      <option value="ja">æ—¥æœ¬èªž</option>
+                      <option value="es">EspaÃ±ol</option>
                     </select>
                     <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-faint" />
                   </div>
@@ -279,7 +280,7 @@ export function SettingsTabs() {
                     Tersimpan lokal
                   </span>
                 ) : (
-                  "Sinkronisasi profil belum aktif — perubahan hanya tersimpan di tab ini."
+                  "Sinkronisasi profil belum aktif â€” perubahan hanya tersimpan di tab ini."
                 )}
               </span>
               <Button type="submit" size="sm">
@@ -581,10 +582,10 @@ export function SettingsTabs() {
                       Berlaku tanpa batas waktu
                     </p>
                   </div>
-                  <Button size="sm" onClick={() => setBillingNotice("Peningkatan paket dibuka pada tahap berikutnya.")}>
+                  <Link href="/upgrade" className="inline-flex h-9 items-center gap-2 rounded-xl bg-violet-600 px-3 text-[12px] font-medium text-white transition-colors hover:bg-violet-500">
                     <Sparkles className="size-3.5" />
                     Tingkatkan ke Pro
-                  </Button>
+                  </Link>
                 </div>
 
                 <div className="relative mt-5 border-t border-white/[0.08] pt-4">
@@ -600,7 +601,7 @@ export function SettingsTabs() {
                     aria-label="Sisa kredit"
                   />
                   <p className="mt-2 text-[9.5px] text-faint">
-                    Kredit tersisa bulan ini. Pemakaian dihitung di server berdasarkan penggunaan AI sebenarnya.
+                    Kredit terpakai periode ini (reset otomatis setiap 24 jam). Pemakaian dihitung di server berdasarkan penggunaan AI sebenarnya.
                   </p>
                 </div>
               </div>
@@ -675,3 +676,5 @@ export function SettingsTabs() {
     </div>
   );
 }
+
+
