@@ -3,6 +3,12 @@ export type ChatTurn = {
   content: string;
 };
 
+export type ChatAttachmentPayload = {
+  dataUrl: string;
+  mimeType: string;
+  name: string;
+};
+
 export class ChatRequestError extends Error {
   code: string;
   status: number;
@@ -19,8 +25,10 @@ type StreamChatArgs = {
   messages: ChatTurn[];
   model: string;
   mode?: string;
+  attachments?: ChatAttachmentPayload[];
   signal: AbortSignal;
   onDelta: (text: string) => void;
+  onCredits?: (credits: { balance: number; charged: number; refunded: number }) => void;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -32,13 +40,13 @@ function asRecord(value: unknown): Record<string, unknown> | null {
  * deltas. Resolves with the upstream model name and the number of characters
  * received; throws ChatRequestError with a user-friendly message on failure.
  */
-export async function streamChat({ messages, model, mode, signal, onDelta }: StreamChatArgs) {
+export async function streamChat({ messages, model, mode, attachments, signal, onDelta, onCredits }: StreamChatArgs) {
   let response: Response;
   try {
     response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, model, mode }),
+      body: JSON.stringify({ messages, model, mode, attachments }),
       signal,
     });
   } catch (error) {
@@ -116,6 +124,11 @@ export async function streamChat({ messages, model, mode, signal, onDelta }: Str
       } else if (event === "done") {
         if (typeof data.model === "string") modelName = data.model;
         if (typeof data.chars === "number") chars = data.chars;
+      } else if (event === "credits") {
+        const balance = typeof data.balance === "number" ? data.balance : null;
+        const charged = typeof data.charged === "number" ? data.charged : 0;
+        const refunded = typeof data.refunded === "number" ? data.refunded : 0;
+        if (balance !== null) onCredits?.({ balance, charged, refunded });
       } else if (event === "error") {
         streamError =
           typeof data.message === "string"

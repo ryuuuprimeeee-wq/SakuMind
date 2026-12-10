@@ -116,10 +116,20 @@ export const chatConversations = [
 
 export type ChatRole = "user" | "assistant";
 
+export type ChatAttachment = {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+};
+
 export type ChatMessage = {
   id: string;
   role: ChatRole;
   content: string;
+  imageUrl?: string;
+  imagePrompt?: string;
+  kind?: "text" | "image";
+  attachments?: ChatAttachment[];
 };
 
 export const starterMessages: ChatMessage[] = [

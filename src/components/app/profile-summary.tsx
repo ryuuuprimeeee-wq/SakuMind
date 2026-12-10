@@ -3,13 +3,24 @@
 import Link from "next/link";
 import { ArrowUpRight, BadgeCheck, CreditCard, Mail, ShieldCheck, User } from "lucide-react";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
+import { useCredits } from "@/components/credits/credit-provider";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 
+function formatCredits(value: number) {
+  return new Intl.NumberFormat("id-ID").format(Math.max(0, value));
+}
+
 export function ProfileSummary() {
   const { user } = useAuthUser();
+  const { credits, loading } = useCredits();
+  const balance = credits?.balance ?? 0;
+  const allowance = credits?.monthlyAllowance ?? 2000;
+  const used = Math.max(0, allowance - balance);
+  const remainingPercent = allowance > 0 ? Math.min(100, Math.max(0, (balance / allowance) * 100)) : 0;
+  const planLabel = credits?.planLabel ?? "Paket Gratis";
 
   return (
     <div className="grid gap-3 lg:grid-cols-3">
@@ -89,24 +100,28 @@ export function ProfileSummary() {
         <div className="rounded-2xl border border-white/[0.07] bg-surface/60 p-5">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-medium text-muted">Paket Anda</p>
-            <Badge variant="neutral">Gratis</Badge>
+            <Badge variant="neutral">{planLabel.replace("Paket ", "") || "Gratis"}</Badge>
           </div>
           <p className="mt-3 text-[24px] leading-none font-semibold tracking-[-0.04em] text-ink tabular-nums">
-            2.000
+            {loading ? "..." : formatCredits(balance)}
           </p>
-          <p className="mt-1 text-[10.5px] text-faint">kredit per bulan</p>
-          <Progress value={0} className="mt-3 h-1.5" aria-label="Kuota paket Gratis" />
+          <p className="mt-1 text-[10.5px] text-faint">
+            dari {formatCredits(allowance)} kredit / bulan
+          </p>
+          <Progress value={remainingPercent} className="mt-3 h-1.5" aria-label="Sisa kredit" />
           <div className="mt-2 flex items-center justify-between text-[9.5px] text-faint">
-            <span>Pemakaian belum dilacak</span>
-            <span>Paket Gratis</span>
+            <span>Terpakai {formatCredits(used)} kredit</span>
+            <span>{planLabel}</span>
           </div>
-          <Link
-            href="/settings"
-            className="mt-4 inline-flex items-center gap-1 text-[10.5px] font-medium text-violet-soft transition-colors hover:text-white"
-          >
-            <CreditCard className="size-3" />
-            Kelola paket
-          </Link>
+          <div className="mt-4 flex items-center gap-3">
+            <Link
+              href="/credits"
+              className="inline-flex items-center gap-1 text-[10.5px] font-medium text-violet-soft transition-colors hover:text-white"
+            >
+              <CreditCard className="size-3" />
+              Riwayat kredit
+            </Link>
+          </div>
         </div>
 
         <div className="rounded-2xl border border-white/[0.07] bg-surface/60 p-5">

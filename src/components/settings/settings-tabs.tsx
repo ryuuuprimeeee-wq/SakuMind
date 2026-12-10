@@ -22,6 +22,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
+import { useCredits } from "@/components/credits/credit-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -97,6 +98,7 @@ function Section({
 
 export function SettingsTabs() {
   const { user } = useAuthUser();
+  const { credits } = useCredits();
   const [tab, setTab] = useState<TabKey>("profile");
   const [profileDraft, setProfileDraft] = useState<{ name?: string; username?: string }>({});
 
@@ -587,12 +589,18 @@ export function SettingsTabs() {
 
                 <div className="relative mt-5 border-t border-white/[0.08] pt-4">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-muted">2.000 kredit per bulan</span>
-                    <span className="font-mono text-faint">Paket Gratis</span>
+                    <span className="text-muted">
+                      {(credits?.balance ?? 0).toLocaleString("id-ID")} / {(credits?.monthlyAllowance ?? 2000).toLocaleString("id-ID")} kredit
+                    </span>
+                    <span className="font-mono text-faint">{credits?.planLabel ?? "Paket Gratis"}</span>
                   </div>
-                  <Progress value={0} className="mt-2" aria-label="Kuota paket Gratis" />
+                  <Progress
+                    value={credits ? Math.min(100, Math.max(0, (credits.balance / Math.max(1, credits.monthlyAllowance)) * 100)) : 0}
+                    className="mt-2"
+                    aria-label="Sisa kredit"
+                  />
                   <p className="mt-2 text-[9.5px] text-faint">
-                    Pemakaian kredit belum dilacak pada tahap ini.
+                    Kredit tersisa bulan ini. Pemakaian dihitung di server berdasarkan penggunaan AI sebenarnya.
                   </p>
                 </div>
               </div>

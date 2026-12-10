@@ -7,16 +7,20 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Image as ImageIcon,
   MessageSquarePlus,
+  Paperclip,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   Square,
+  X,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
-import { chatSuggestions, type ChatMessage } from "@/lib/data/content";
+import { useCredits } from "@/components/credits/credit-provider";
+import { chatSuggestions, type ChatAttachment, type ChatMessage } from "@/lib/data/content";
 import { tools } from "@/lib/data/tools";
 import { chatModels, DEFAULT_MODEL_ID, type ChatModelId } from "@/lib/ai/models";
 import { ChatRequestError, streamChat } from "@/lib/ai/stream-client";
@@ -62,6 +66,7 @@ function approximateTokens(messages: ChatMessage[]) {
 
 export function ChatWorkspace() {
   const { user } = useAuthUser();
+  const { credits, refresh: refreshCredits, setBalance } = useCredits();
   const [conversations, setConversations] = useState<Conversation[]>(() => [
     createConversation("conversation-initial"),
   ]);
@@ -72,11 +77,19 @@ export function ChatWorkspace() {
   const [model, setModel] = useState<ChatModelId>(DEFAULT_MODEL_ID);
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [composerMode, setComposerMode] = useState<"chat" | "image">("chat");
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pendingRef = useRef<{ conversationId: string; assistantId: string } | null>(null);
+
+  const MAX_ATTACHMENTS = 4;
+  const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 
   const active = conversations.find((item) => item.id === activeId) ?? conversations[0];
   const messages = active.messages;
@@ -141,6 +154,7 @@ export function ChatWorkspace() {
     conversationId: string,
     history: ChatMessage[],
     assistantId: string,
+    attachments?: ChatAttachment[],
   ) {
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -153,12 +167,17 @@ export function ChatWorkspace() {
       await streamChat({
         messages: history.map(({ role, content }) => ({ role, content })),
         model,
+        attachments: attachments?.map((a) => ({ dataUrl: a.dataUrl, mimeType: a.mimeType, name: a.name })),
         signal: controller.signal,
         onDelta: (text) => {
           setStatus((current) => (current === "waiting" ? "streaming" : current));
           appendDelta(conversationId, assistantId, text);
         },
+        onCredits: (next) => {
+          setBalance(next.balance);
+        },
       });
+      void refreshCredits();
       setStatus("idle");
     } catch (caught) {
       if (controller.signal.aborted) {
@@ -170,6 +189,7 @@ export function ChatWorkspace() {
           ? caught.message
           : "Terjadi kesalahan saat menghubungi AI. Coba lagi.",
       );
+      void refreshCredits();
       setStatus("idle");
       removeEmptyAssistant(conversationId, assistantId);
     } finally {
@@ -178,19 +198,160 @@ export function ChatWorkspace() {
     }
   }
 
-  function send(text: string) {
-    const value = text.trim();
+  async function readFileAsAttachment(file: File): Promise<ChatAttachment> {
+    const mimeType = file.type.toLowerCase();
+    if (!ALLOWED_IMAGE_MIME.has(mimeType)) {
+      throw new Error("Format gambar tidak didukung. Gunakan JPG, PNG, atau WEBP.");
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      throw new Error(`Ukuran ${file.name} terlalu besar (maks 4MB).`);
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+      reader.readAsDataURL(file);
+    });
+    if (!dataUrl.startsWith("data:image/")) {
+      throw new Error("File gambar tidak valid.");
+    }
+    return { name: file.name || "image", mimeType, dataUrl };
+  }
+
+  async function addFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    const remaining = MAX_ATTACHMENTS - pendingAttachments.length;
+    if (remaining <= 0) {
+      setError(`Maksimal ${MAX_ATTACHMENTS} gambar per pesan.`);
+      return;
+    }
+    try {
+      const selected = list.slice(0, remaining);
+      const loaded = await Promise.all(selected.map(readFileAsAttachment));
+      setPendingAttachments((current) => [...current, ...loaded].slice(0, MAX_ATTACHMENTS));
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Gagal menambahkan gambar.");
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function removeAttachment(index: number) {
+    setPendingAttachments((current) => current.filter((_, i) => i !== index));
+  }
+
+  async function sendImage(prompt: string) {
+    const value = prompt.trim();
     if (!value || busy || !active) return;
+    const imageCost = 50;
+    if ((credits?.balance ?? 0) < imageCost) {
+      setError(`Kredit Anda tidak cukup untuk membuat gambar. Dibutuhkan ${imageCost} kredit.`);
+      return;
+    }
 
     const conversationId = active.id;
     const userMessage: ChatMessage = {
       id: nextMessageId("user"),
       role: "user",
       content: value,
+      kind: "image",
+      imagePrompt: value,
+    };
+    const assistantId = nextMessageId("assistant");
+    const nextTitle = active.title === DEFAULT_TITLE ? deriveTitle(value) : active.title;
+
+    setConversations((current) =>
+      current.map((conversation) =>
+        conversation.id === conversationId
+          ? {
+              ...conversation,
+              title: nextTitle,
+              messages: [
+                ...conversation.messages,
+                userMessage,
+                { id: assistantId, role: "assistant", content: "Sedang membuat gambar..." },
+              ],
+            }
+          : conversation,
+      ),
+    );
+    setInput("");
+    setError(null);
+    setStatus("waiting");
+
+    try {
+      const response = await fetch("/api/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: value, size: "1024x1024" }),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { image?: { url?: string | null; b64_json?: string | null; revised_prompt?: string | null }; credits?: { balance: number }; error?: { message?: string } }
+        | null;
+
+      if (!response.ok || !payload?.image) {
+        throw new Error(payload?.error?.message || "Gagal membuat gambar.");
+      }
+
+      const imageUrl = payload.image.url || (payload.image.b64_json ? `data:image/png;base64,${payload.image.b64_json}` : "");
+      if (!imageUrl) throw new Error("Provider tidak mengembalikan gambar.");
+
+      updateConversation(conversationId, (conversation) => ({
+        ...conversation,
+        messages: conversation.messages.map((message) =>
+          message.id === assistantId
+            ? {
+                ...message,
+                content: payload.image?.revised_prompt
+                  ? `Gambar berhasil dibuat.\n\nPrompt: ${payload.image.revised_prompt}`
+                  : "Gambar berhasil dibuat.",
+                imageUrl,
+                kind: "image",
+              }
+            : message,
+        ),
+      }));
+
+      if (typeof payload.credits?.balance === "number") {
+        setBalance(payload.credits.balance);
+      }
+      void refreshCredits();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Gagal membuat gambar.");
+      removeEmptyAssistant(conversationId, assistantId);
+      void refreshCredits();
+    } finally {
+      setStatus("idle");
+    }
+  }
+
+  function send(text: string) {
+    const value = text.trim();
+    const hasAttachments = pendingAttachments.length > 0;
+    if ((!value && !hasAttachments) || busy || !active) return;
+    if ((credits?.balance ?? 0) < 1) {
+      setError("Kredit Anda habis. Tingkatkan paket atau tunggu reset bulanan.");
+      return;
+    }
+
+    if (composerMode === "image") {
+      void sendImage(value);
+      return;
+    }
+
+    const conversationId = active.id;
+    const attachments = hasAttachments ? [...pendingAttachments] : undefined;
+    const userMessage: ChatMessage = {
+      id: nextMessageId("user"),
+      role: "user",
+      content: value || (hasAttachments ? "Tolong analisis gambar ini." : ""),
+      attachments,
     };
     const assistantId = nextMessageId("assistant");
     const history = [...active.messages, userMessage];
-    const nextTitle = active.title === DEFAULT_TITLE ? deriveTitle(value) : active.title;
+    const nextTitle = active.title === DEFAULT_TITLE ? deriveTitle(value || attachments?.[0]?.name || "Analisis gambar") : active.title;
 
     setConversations((current) =>
       current.map((conversation) =>
@@ -207,7 +368,8 @@ export function ChatWorkspace() {
       ),
     );
     setInput("");
-    void run(conversationId, history, assistantId);
+    setPendingAttachments([]);
+    void run(conversationId, history, assistantId, attachments);
   }
 
   function stop() {
@@ -412,6 +574,17 @@ export function ChatWorkspace() {
                       {message.content ? (
                         <div className="mt-1.5">
                           <MarkdownMessage content={message.content} className="text-[12.5px] sm:text-[13px]" />
+                          {message.imageUrl ? (
+                            <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.08] bg-black/20">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={message.imageUrl}
+                                alt={message.imagePrompt || "Gambar yang dihasilkan AI"}
+                                className="max-h-[480px] w-full object-contain"
+                                loading="lazy"
+                              />
+                            </div>
+                          ) : null}
                           {status === "streaming" && index === messages.length - 1 ? (
                             <span className="mt-2 inline-block h-4 w-1 animate-pulse rounded-sm bg-violet-soft/80 align-middle" />
                           ) : null}
@@ -425,6 +598,9 @@ export function ChatWorkspace() {
                               style={{ animationDelay: `${dot * 120}ms` }}
                             />
                           ))}
+                          <span className="ml-2 text-[10px] text-faint">
+                            {composerMode === "image" ? "Membuat gambar..." : "Menyiapkan jawaban..."}
+                          </span>
                         </div>
                       ) : null}
 
@@ -460,6 +636,20 @@ export function ChatWorkspace() {
                   <div key={message.id} className="flex justify-end">
                     <div className="flex max-w-[88%] items-start gap-2.5 sm:max-w-[76%]">
                       <div className="rounded-2xl rounded-tr-md border border-white/[0.08] bg-white/[0.055] px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-line text-ink/90">
+                        {message.attachments && message.attachments.length > 0 ? (
+                          <div className="mb-2 flex flex-wrap gap-2">
+                            {message.attachments.map((att, i) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                key={`${message.id}-att-${i}`}
+                                src={att.dataUrl}
+                                alt={att.name}
+                                className="h-20 w-20 rounded-lg border border-white/[0.08] object-cover"
+                                loading="lazy"
+                              />
+                            ))}
+                          </div>
+                        ) : null}
                         {message.content}
                       </div>
                       <Avatar name={user.name} size="sm" className="mt-0.5 hidden sm:inline-flex" />
@@ -514,7 +704,38 @@ export function ChatWorkspace() {
               </div>
             ) : null}
 
-            <div className="rounded-2xl border border-white/[0.1] bg-white/[0.035] p-2 shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_10px_30px_-20px_rgba(0,0,0,0.8)] transition-colors focus-within:border-violet/35">
+            <div
+              className={cn(
+                "rounded-2xl border bg-white/[0.035] p-2 shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_10px_30px_-20px_rgba(0,0,0,0.8)] transition-colors focus-within:border-violet/35",
+                isDragging ? "border-violet/45 bg-violet/[0.06]" : "border-white/[0.1]",
+              )}
+              onDragEnter={(e) => { e.preventDefault(); setIsDragging(true); }}
+              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+              onDragLeave={(e) => { e.preventDefault(); if (e.currentTarget === e.target) setIsDragging(false); }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                if (e.dataTransfer.files?.length) void addFiles(e.dataTransfer.files);
+              }}
+            >
+              {pendingAttachments.length > 0 ? (
+                <div className="mb-2 flex flex-wrap gap-2 px-1 pt-1">
+                  {pendingAttachments.map((att, i) => (
+                    <div key={`${att.name}-${i}`} className="group relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={att.dataUrl} alt={att.name} className="h-16 w-16 rounded-lg border border-white/[0.1] object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(i)}
+                        className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-[#1a1a22] border border-white/10 text-muted hover:text-ink"
+                        aria-label={`Hapus ${att.name}`}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               <textarea
                 ref={inputRef}
                 value={input}
@@ -526,13 +747,48 @@ export function ChatWorkspace() {
                   }
                 }}
                 rows={1}
-                placeholder="Tanya SakuMind apa sajaâ€¦"
-                aria-label="Pesan untuk SakuMind"
+                placeholder={composerMode === "image" ? "Jelaskan gambar yang ingin dibuat..." : pendingAttachments.length > 0 ? "Tambahkan pertanyaan tentang gambar (opsional)..." : "Tanya SakuMind apa saja..."}
+                aria-label={composerMode === "image" ? "Deskripsi gambar" : "Pesan untuk SakuMind"}
                 className="max-h-32 min-h-[38px] w-full resize-none bg-transparent px-2 py-2 text-[12.5px] leading-relaxed text-ink outline-none placeholder:text-faint"
               />
               <div className="flex items-center gap-1 px-1">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => { if (e.target.files) void addFiles(e.target.files); }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy || composerMode === "image"}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2.5 text-[10px] font-medium text-faint transition-colors hover:text-muted disabled:opacity-50"
+                  aria-label="Upload gambar"
+                  title="Upload gambar (Vision AI)"
+                >
+                  <Paperclip className="size-3.5" />
+                  Upload
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setComposerMode((m) => (m === "image" ? "chat" : "image"))}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[10px] font-medium transition-colors",
+                    composerMode === "image"
+                      ? "border-violet/30 bg-violet/10 text-violet-soft"
+                      : "border-white/[0.08] bg-white/[0.02] text-faint hover:text-muted",
+                  )}
+                  aria-pressed={composerMode === "image"}
+                  aria-label="Mode buat gambar"
+                  title="Buat gambar (memakai kredit)"
+                >
+                  <ImageIcon className="size-3.5" />
+                  Gambar
+                </button>
                 <span className="ml-1 hidden text-[9px] text-faint sm:block">
-                  Enter untuk kirim Â· Shift+Enter untuk baris baru
+                  {composerMode === "image" ? "Mode gambar aktif • 50 kredit / gambar" : "Enter untuk kirim • Shift+Enter untuk baris baru"}
                 </span>
                 {busy ? (
                   <button
@@ -547,7 +803,7 @@ export function ChatWorkspace() {
                   <button
                     type="button"
                     onClick={() => send(input)}
-                    disabled={!input.trim()}
+                    disabled={!input.trim() && pendingAttachments.length === 0}
                     className="ml-auto flex size-8 items-center justify-center rounded-lg bg-linear-to-b from-violet-500 to-violet-700 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset] transition-all hover:from-violet-400 hover:to-violet-600 disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label="Kirim pesan"
                   >
@@ -574,6 +830,7 @@ export function ChatWorkspace() {
               { label: "Model", value: modelLabel },
               { label: "Pesan", value: String(messages.length) },
               { label: "Perkiraan", value: `~${approxTokens} token` },
+              { label: "Kredit", value: credits ? `${new Intl.NumberFormat("id-ID").format(credits.balance)} / ${new Intl.NumberFormat("id-ID").format(credits.monthlyAllowance)}` : "..." },
             ].map((row) => (
               <div key={row.label} className="flex items-center justify-between text-[10.5px]">
                 <dt className="text-faint">{row.label}</dt>

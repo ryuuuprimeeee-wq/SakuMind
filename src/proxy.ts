@@ -63,6 +63,8 @@ export const config = {
     "/history/:path*",
     "/settings/:path*",
     "/profile/:path*",
+    "/credits/:path*",
+    "/credits",
     "/login",
     "/register",
   ],
