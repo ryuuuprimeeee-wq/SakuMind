@@ -81,6 +81,7 @@ export function ChatWorkspace() {
   const [composerMode, setComposerMode] = useState<"chat" | "image">("chat");
   const searchParams = useSearchParams();
   const [conversationId, setConversationId] = useState<string | null>(searchParams.get("c"));
+  const conversationIdRef = useRef<string | null>(searchParams.get("c"));
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -116,6 +117,7 @@ export function ChatWorkspace() {
         setConversations([{ id: payload.conversation.id, title: payload.conversation.title, messages: msgs.length ? msgs : [{ id: nextMessageId("greeting"), role: "assistant", content: GREETING }] }]);
         setActiveId(payload.conversation.id);
         setConversationId(payload.conversation.id);
+        conversationIdRef.current = payload.conversation.id;
       } catch {}
     })();
     return () => { activeReq = false; };
@@ -295,32 +297,43 @@ export function ChatWorkspace() {
   }
 
   async function ensureConversationId(titleSeed: string) {
-    if (conversationId) return conversationId;
+    const existing = conversationIdRef.current ?? conversationId;
+    if (existing) return existing;
     try {
       const res = await fetch("/api/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: titleSeed.slice(0, 80) || "Percakapan baru", kind: "chat", model }),
       });
-      const payload = await res.json().catch(() => null) as { conversation?: { id: string } } | null;
+      const payload = await res.json().catch(() => null) as { conversation?: { id: string }; error?: { message?: string } } | null;
       const id = payload?.conversation?.id;
       if (res.ok && id) {
+        conversationIdRef.current = id;
         setConversationId(id);
         window.history.replaceState(null, "", `/chat?c=${id}`);
         return id;
       }
-    } catch {}
+      console.error("[history] create conversation failed", res.status, payload?.error?.message);
+    } catch (e) {
+      console.error("[history] create conversation error", e);
+    }
     return null;
   }
 
   async function persistMessage(convId: string, role: "user" | "assistant", content: string, metadata?: Record<string, unknown>) {
     try {
-      await fetch(`/api/conversations/${convId}/messages`, {
+      const res = await fetch(`/api/conversations/${convId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role, content, metadata }),
       });
-    } catch {}
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null) as { error?: { message?: string } } | null;
+        console.error("[history] save message failed", res.status, payload?.error?.message);
+      }
+    } catch (e) {
+      console.error("[history] save message error", e);
+    }
   }
 
   async function sendImage(prompt: string) {
@@ -332,7 +345,7 @@ export function ChatWorkspace() {
       return;
     }
 
-    const conversationId = active.id;
+    const localId = active.id;
     const userMessage: ChatMessage = {
       id: nextMessageId("user"),
       role: "user",
@@ -345,7 +358,7 @@ export function ChatWorkspace() {
 
     setConversations((current) =>
       current.map((conversation) =>
-        conversation.id === conversationId
+        conversation.id === localId
           ? {
               ...conversation,
               title: nextTitle,
@@ -361,6 +374,9 @@ export function ChatWorkspace() {
     setInput("");
     setError(null);
     setStatus("waiting");
+
+    const convId = await ensureConversationId(nextTitle);
+    if (convId) await persistMessage(convId, "user", value, { kind: "image_prompt" });
 
     try {
       const response = await fetch("/api/image", {
@@ -379,7 +395,7 @@ export function ChatWorkspace() {
       const imageUrl = payload.image.url || (payload.image.b64_json ? `data:image/png;base64,${payload.image.b64_json}` : "");
       if (!imageUrl) throw new Error("Provider tidak mengembalikan gambar.");
 
-      updateConversation(conversationId, (conversation) => ({
+      updateConversation(localId, (conversation) => ({
         ...conversation,
         messages: conversation.messages.map((message) =>
           message.id === assistantId
@@ -395,13 +411,17 @@ export function ChatWorkspace() {
         ),
       }));
 
+      if (convId) {
+        await persistMessage(convId, "assistant", payload.image?.revised_prompt ? `Gambar berhasil dibuat.\n\nPrompt: ${payload.image.revised_prompt}` : "Gambar berhasil dibuat.", { kind: "image_result" });
+      }
+
       if (typeof payload.credits?.balance === "number") {
         setBalance(payload.credits.balance);
       }
       void refreshCredits();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Gagal membuat gambar.");
-      removeEmptyAssistant(conversationId, assistantId);
+      removeEmptyAssistant(localId, assistantId);
       void refreshCredits();
     } finally {
       setStatus("idle");
@@ -484,7 +504,7 @@ export function ChatWorkspace() {
       ...conversation,
       messages: [...history, { id: assistantId, role: "assistant", content: "" }],
     }));
-    void run(active.id, history, assistantId);
+    void run(active.id, history, assistantId, undefined, { convId: conversationId, userText: history[lastUserIndex].content });
   }
 
   function startNewChat() {
@@ -492,8 +512,12 @@ export function ChatWorkspace() {
     const fresh = createConversation(nextMessageId("conversation"));
     setConversations((current) => [fresh, ...current]);
     setActiveId(fresh.id);
+    setConversationId(null);
+    conversationIdRef.current = null;
     setInput("");
+    setPendingAttachments([]);
     setError(null);
+    window.history.replaceState(null, "", "/chat");
     inputRef.current?.focus();
   }
 

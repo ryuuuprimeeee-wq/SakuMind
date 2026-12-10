@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function GET() {
@@ -15,7 +15,38 @@ export async function GET() {
     .limit(100);
 
   if (error) return NextResponse.json({ error: { message: "Gagal memuat riwayat." } }, { status: 500 });
-  return NextResponse.json({ conversations: data ?? [] });
+
+  const conversations = data ?? [];
+  const ids = conversations.map((c) => c.id);
+  const lastByConv = new Map<string, { content: string; role: string; created_at: string }>();
+
+  if (ids.length > 0) {
+    const { data: msgs } = await supabase
+      .from("messages")
+      .select("conversation_id,content,role,created_at")
+      .eq("user_id", user.id)
+      .in("conversation_id", ids)
+      .order("created_at", { ascending: false })
+      .limit(500);
+
+    for (const m of msgs ?? []) {
+      const row = m as { conversation_id: string; content: string; role: string; created_at: string };
+      if (!lastByConv.has(row.conversation_id)) {
+        lastByConv.set(row.conversation_id, { content: String(row.content ?? ""), role: String(row.role ?? ""), created_at: String(row.created_at ?? "") });
+      }
+    }
+  }
+
+  const enriched = conversations.map((c) => {
+    const last = lastByConv.get(c.id as string);
+    return {
+      ...c,
+      last_message: last ? (last.content.length > 140 ? last.content.slice(0, 140) + "..." : last.content) : "",
+      last_message_role: last?.role ?? null,
+    };
+  });
+
+  return NextResponse.json({ conversations: enriched });
 }
 
 export async function POST(request: Request) {
@@ -39,3 +70,4 @@ export async function POST(request: Request) {
   if (error || !data) return NextResponse.json({ error: { message: "Gagal membuat percakapan." } }, { status: 500 });
   return NextResponse.json({ conversation: data });
 }
+

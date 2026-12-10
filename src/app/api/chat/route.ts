@@ -412,13 +412,22 @@ export async function POST(request: Request) {
     if (account.balance < reserveAmount) {
       return jsonError(402, "insufficient_credits", `Kredit Anda tidak cukup untuk permintaan ini. Perkiraan kebutuhan ${reserveAmount} kredit, saldo Anda ${account.balance} kredit.`);
     }
+    const modeValue = typeof record.mode === "string" ? record.mode : "general";
+    const feature = hasImages
+      ? "chat_vision"
+      : hasDocs
+        ? "chat_document"
+        : modeValue && modeValue !== "general"
+          ? `tool_${modeValue}`
+          : "chat";
+
     const reserved = await reserveCredits({
       userId: user.id,
       amount: reserveAmount,
       type: "chat",
-      feature: hasImages ? "chat_vision" : hasDocs ? "chat_document" : "chat",
+      feature,
       model: displayModel,
-      metadata: { mode: typeof record.mode === "string" ? record.mode : "general", reserveAmount, hasImages, hasDocs, attachmentCount: attachments.length },
+      metadata: { mode: modeValue, reserveAmount, hasImages, hasDocs, attachmentCount: attachments.length },
     });
     reservation = { transactionId: reserved.transactionId, balanceAfter: reserved.balanceAfter };
   } catch (error) {

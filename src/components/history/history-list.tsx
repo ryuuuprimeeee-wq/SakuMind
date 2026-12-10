@@ -16,6 +16,8 @@ type ConversationItem = {
   model: string | null;
   created_at: string;
   updated_at: string;
+  last_message?: string | null;
+  last_message_role?: string | null;
 };
 
 type Filter = "all" | "chat" | "tool";
@@ -137,7 +139,8 @@ export function HistoryList() {
                     <p className="truncate text-[13px] font-medium text-ink">{item.title}</p>
                     <Badge variant={item.kind === "tool" ? "blue" : "default"}>{item.kind === "tool" ? (item.tool_id || "AI Tool") : "AI Chat"}</Badge>
                   </div>
-                  <p className="mt-1 text-[10.5px] text-faint">Diperbarui {formatDate(item.updated_at)}</p>
+                  <p className="mt-1 truncate text-[11px] text-faint">{item.last_message || "Belum ada pesan."}</p>
+                  <p className="mt-0.5 text-[10px] text-faint/80">Diperbarui {formatDate(item.updated_at)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Link href={href} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[10.5px] font-medium text-muted transition-colors hover:text-ink">

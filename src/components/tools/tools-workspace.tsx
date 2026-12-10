@@ -94,6 +94,7 @@ export function ToolsWorkspace() {
   const { refresh: refreshCredits, setBalance } = useCredits();
   const searchParams = useSearchParams();
   const [conversationId, setConversationId] = useState<string | null>(searchParams.get("c"));
+  const conversationIdRef = useRef<string | null>(searchParams.get("c"));
   const [mode, setMode] = useState<ToolModeId>(DEFAULT_TOOL_MODE);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [createGreeting(DEFAULT_TOOL_MODE)]);
   const [input, setInput] = useState("");
@@ -207,17 +208,25 @@ export function ToolsWorkspace() {
   }
 
   async function ensureConversationId(titleSeed: string) {
-    if (conversationId) return conversationId;
+    const existing = conversationIdRef.current ?? conversationId;
+    if (existing) return existing;
     try {
       const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: titleSeed.slice(0, 80) || "Percakapan baru", kind: "tool", tool_id: mode }) });
-      const payload = await res.json().catch(() => null) as { conversation?: { id: string } } | null;
+      const payload = await res.json().catch(() => null) as { conversation?: { id: string }; error?: { message?: string } } | null;
       const id = payload?.conversation?.id;
-      if (res.ok && id) { setConversationId(id); window.history.replaceState(null, "", `/tools?c=${id}`); return id; }
-    } catch {}
+      if (res.ok && id) { conversationIdRef.current = id; setConversationId(id); window.history.replaceState(null, "", `/tools?c=${id}`); return id; }
+      console.error("[history] create conversation failed", res.status, payload?.error?.message);
+    } catch (e) { console.error("[history] create conversation error", e); }
     return null;
   }
   async function persistMessage(convId: string, role: "user"|"assistant", content: string, metadata?: Record<string, unknown>) {
-    try { await fetch(`/api/conversations/${convId}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, content, metadata }) }); } catch {}
+    try {
+      const res = await fetch(`/api/conversations/${convId}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, content, metadata }) });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null) as { error?: { message?: string } } | null;
+        console.error("[history] save message failed", res.status, payload?.error?.message);
+      }
+    } catch (e) { console.error("[history] save message error", e); }
   }
 
   async function run(history: ChatMessage[], assistantId: string, attachments?: ChatAttachment[], persist?: { convId: string | null; model: string }) {
@@ -250,6 +259,9 @@ export function ToolsWorkspace() {
       setStatus("idle");
     } catch (caught) {
       if (controller.signal.aborted) {
+        if (persist?.convId && finalText.trim()) {
+          await persistMessage(persist.convId, "assistant", finalText, { model: "saku-ai-tools", toolId: mode, stopped: true });
+        }
         setStatus("idle");
         return;
       }
@@ -315,9 +327,13 @@ export function ToolsWorkspace() {
     setMode(nextMode);
     setMessages([createGreeting(nextMode)]);
     setInput("");
+    setPendingAttachments([]);
     setError(null);
     setPickerOpen(false);
     setModeQuery("");
+    setConversationId(null);
+    conversationIdRef.current = null;
+    window.history.replaceState(null, "", "/tools");
     inputRef.current?.focus();
   }
 

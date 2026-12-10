@@ -1,0 +1,200 @@
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getOrCreateCreditAccount } from "@/lib/credits/server";
+
+export type DashboardStats = {
+  conversations: number;
+  userMessages: number;
+  toolConversations: number;
+  credits: {
+    balance: number;
+    allowance: number;
+    used: number;
+    periodEnd: string | null;
+    planLabel: string;
+  } | null;
+  weekly: {
+    days: Array<{ label: string; dateKey: string; credits: number }>;
+    total: number;
+    previousTotal: number;
+    changePercent: number | null;
+  };
+  distribution: {
+    chat: number;
+    tools: number;
+    other: number;
+    chatPct: number;
+    toolsPct: number;
+    otherPct: number;
+  };
+  recentConversations: Array<{
+    id: string;
+    title: string;
+    kind: "chat" | "tool";
+    tool_id: string | null;
+    updated_at: string;
+  }>;
+};
+
+function dayLabel(date: Date) {
+  return new Intl.DateTimeFormat("id-ID", { weekday: "short" }).format(date).replace(".", "");
+}
+
+function dateKeyLocal(date: Date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function pct(part: number, total: number) {
+  if (total <= 0) return 0;
+  return Math.round((part / total) * 100);
+}
+
+export async function getDashboardStats(): Promise<DashboardStats> {
+  const supabase = await createSupabaseServerClient();
+  const empty: DashboardStats = {
+    conversations: 0,
+    userMessages: 0,
+    toolConversations: 0,
+    credits: null,
+    weekly: { days: [], total: 0, previousTotal: 0, changePercent: null },
+    distribution: { chat: 0, tools: 0, other: 0, chatPct: 0, toolsPct: 0, otherPct: 0 },
+    recentConversations: [],
+  };
+
+  if (!supabase) return empty;
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return empty;
+
+  // Credits (ensure account exists if service role configured)
+  let credits: DashboardStats["credits"] = null;
+  try {
+    const account = await getOrCreateCreditAccount(user.id);
+    credits = {
+      balance: account.balance,
+      allowance: account.monthly_allowance,
+      used: Math.max(0, account.monthly_allowance - account.balance),
+      periodEnd: account.period_end,
+      planLabel: account.plan === "free" ? "Paket Gratis" : account.plan,
+    };
+  } catch {
+    // Fallback: read via RLS (no auto-create/reset if service role missing)
+    const { data } = await supabase
+      .from("user_credits")
+      .select("balance,monthly_allowance,period_end,plan")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (data) {
+      const allowance = Number(data.monthly_allowance ?? 2000);
+      const balance = Number(data.balance ?? 0);
+      credits = {
+        balance,
+        allowance,
+        used: Math.max(0, allowance - balance),
+        periodEnd: typeof data.period_end === "string" ? data.period_end : null,
+        planLabel: data.plan === "free" ? "Paket Gratis" : String(data.plan ?? "Paket Gratis"),
+      };
+    }
+  }
+
+  const [convCount, msgCount, toolConvCount, recentConvs, txs] = await Promise.all([
+    supabase.from("conversations").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+    supabase.from("messages").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("role", "user"),
+    supabase.from("conversations").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("kind", "tool"),
+    supabase
+      .from("conversations")
+      .select("id,title,kind,tool_id,updated_at")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .limit(4),
+    supabase
+      .from("credit_transactions")
+      .select("type,feature,amount,status,created_at")
+      .eq("user_id", user.id)
+      .gte("created_at", new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString())
+      .order("created_at", { ascending: true })
+      .limit(1000),
+  ]);
+
+  const conversations = convCount.count ?? 0;
+  const userMessages = msgCount.count ?? 0;
+  const toolConversations = toolConvCount.count ?? 0;
+  const recentConversations = ((recentConvs.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    id: String(r.id),
+    title: String(r.title ?? "Percakapan"),
+    kind: (r.kind === "tool" ? "tool" : "chat") as "chat" | "tool",
+    tool_id: typeof r.tool_id === "string" ? r.tool_id : null,
+    updated_at: String(r.updated_at ?? ""),
+  }));
+
+  // Weekly usage (last 7 days including today) based on completed credit usage txs (chat/image/tool usage)
+  const now = new Date();
+  const days: Array<{ label: string; dateKey: string; credits: number }> = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    days.push({ label: dayLabel(d), dateKey: dateKeyLocal(d), credits: 0 });
+  }
+  const dayMap = new Map(days.map((d) => [d.dateKey, d]));
+
+  let total = 0;
+  let previousTotal = 0;
+  let chatCredits = 0;
+  let toolCredits = 0;
+  let otherCredits = 0;
+
+  const rows = (txs.data ?? []) as Array<Record<string, unknown>>;
+  for (const row of rows) {
+    const status = String(row.status ?? "");
+    const type = String(row.type ?? "");
+    const feature = String(row.feature ?? "");
+    const amount = Number(row.amount ?? 0);
+    const createdAt = new Date(String(row.created_at ?? ""));
+    if (Number.isNaN(createdAt.getTime())) continue;
+    if (status !== "completed") continue;
+    // Only count actual usage (not reset/refund/adjustment credits-back)
+    const isUsage = type === "chat" || type === "image" || (type === "adjustment" && amount > 0);
+    if (!isUsage) continue;
+
+    const key = dateKeyLocal(createdAt);
+    const day = dayMap.get(key);
+    if (day) {
+      day.credits += amount;
+      total += amount;
+    } else {
+      // previous 7 days window
+      const daysAgo = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(createdAt.getFullYear(), createdAt.getMonth(), createdAt.getDate()).getTime()) / 86400000);
+      if (daysAgo >= 7 && daysAgo <= 13) previousTotal += amount;
+    }
+
+    // distribution (all 14d window is fine; simple and real)
+    if (type === "image") {
+      otherCredits += amount;
+    } else if (feature.startsWith("tool_")) {
+      toolCredits += amount;
+    } else if (feature === "chat" || feature === "chat_vision" || feature === "chat_document") {
+      chatCredits += amount;
+    } else {
+      chatCredits += amount;
+    }
+  }
+
+  const changePercent = previousTotal > 0 ? Math.round(((total - previousTotal) / previousTotal) * 100) : null;
+  const distTotal = chatCredits + toolCredits + otherCredits;
+  const chatPct = pct(chatCredits, distTotal);
+  const toolsPct = pct(toolCredits, distTotal);
+  let otherPct = pct(otherCredits, distTotal);
+  // normalize rounding
+  const sumPct = chatPct + toolsPct + otherPct;
+  if (distTotal > 0 && sumPct !== 100) otherPct = Math.max(0, 100 - chatPct - toolsPct);
+
+  return {
+    conversations,
+    userMessages,
+    toolConversations,
+    credits,
+    weekly: { days, total, previousTotal, changePercent },
+    distribution: { chat: chatCredits, tools: toolCredits, other: otherCredits, chatPct, toolsPct, otherPct },
+    recentConversations,
+  };
+}
