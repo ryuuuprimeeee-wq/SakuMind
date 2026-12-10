@@ -1,6 +1,5 @@
 ﻿"use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import {
   Bell,
@@ -20,13 +19,11 @@ import {
   User,
   Zap,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
-import { useCredits } from "@/components/credits/credit-provider";
+import { CreditCard as CreditSummaryCard } from "@/components/credits/credit-card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -99,7 +96,6 @@ function Section({
 
 export function SettingsTabs() {
   const { user } = useAuthUser();
-  const { credits } = useCredits();
   const [tab, setTab] = useState<TabKey>("profile");
   const [profileDraft, setProfileDraft] = useState<{ name?: string; username?: string }>({});
 
@@ -564,47 +560,10 @@ export function SettingsTabs() {
             />
 
             <Section>
-              <div className="relative overflow-hidden rounded-xl border border-violet/20 bg-linear-to-br from-violet/[0.12] via-surface to-blue/[0.05] p-4 sm:p-5">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-10 -right-6 size-32 rounded-full bg-violet/20 blur-2xl"
-                />
-                <div className="relative flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="text-[11px] font-medium text-muted">Paket saat ini</p>
-                      <Badge variant="default">Gratis</Badge>
-                    </div>
-                    <p className="mt-1.5 text-[20px] font-semibold tracking-tight text-ink">
-                      Gratis
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-faint">
-                      Berlaku tanpa batas waktu
-                    </p>
-                  </div>
-                  <Link href="/upgrade" className="inline-flex h-9 items-center gap-2 rounded-xl bg-violet-600 px-3 text-[12px] font-medium text-white transition-colors hover:bg-violet-500">
-                    <Sparkles className="size-3.5" />
-                    Tingkatkan ke Pro
-                  </Link>
-                </div>
-
-                <div className="relative mt-5 border-t border-white/[0.08] pt-4">
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-muted">
-                      {(credits?.balance ?? 0).toLocaleString("id-ID")} / {(credits?.monthlyAllowance ?? 2000).toLocaleString("id-ID")} kredit
-                    </span>
-                    <span className="font-mono text-faint">{credits?.planLabel ?? "Paket Gratis"}</span>
-                  </div>
-                  <Progress
-                    value={credits ? Math.min(100, Math.max(0, (credits.balance / Math.max(1, credits.monthlyAllowance)) * 100)) : 0}
-                    className="mt-2"
-                    aria-label="Sisa kredit"
-                  />
-                  <p className="mt-2 text-[9.5px] text-faint">
-                    Kredit terpakai periode ini (reset otomatis setiap 24 jam). Pemakaian dihitung di server berdasarkan penggunaan AI sebenarnya.
-                  </p>
-                </div>
-              </div>
+              <CreditSummaryCard />
+              <p className="mt-3 text-[10.5px] text-faint">
+                Kredit dipakai oleh AI Chat dan semua AI Tools. Reset otomatis setiap 24 jam (sumber waktu server).
+              </p>
             </Section>
 
             <Section className="border-t border-white/[0.06]" title="Metode pembayaran">
@@ -676,5 +635,6 @@ export function SettingsTabs() {
     </div>
   );
 }
+
 
 

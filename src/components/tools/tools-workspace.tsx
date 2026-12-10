@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowUp,
   BookOpen,
@@ -91,6 +92,8 @@ function createGreeting(mode: ToolModeId): ChatMessage {
 export function ToolsWorkspace() {
   const { user } = useAuthUser();
   const { refresh: refreshCredits, setBalance } = useCredits();
+  const searchParams = useSearchParams();
+  const [conversationId, setConversationId] = useState<string | null>(searchParams.get("c"));
   const [mode, setMode] = useState<ToolModeId>(DEFAULT_TOOL_MODE);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [createGreeting(DEFAULT_TOOL_MODE)]);
   const [input, setInput] = useState("");
@@ -118,6 +121,26 @@ export function ToolsWorkspace() {
     }
     return null;
   })();
+
+  useEffect(() => {
+    const c = searchParams.get("c");
+    if (!c) return;
+    let activeReq = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/conversations/${c}`, { cache: "no-store" });
+        const payload = await res.json().catch(() => null) as { conversation?: { id: string; title: string; tool_id?: string|null }; messages?: Array<{ id: string; role: "user"|"assistant"; content: string }> } | null;
+        const conversation = payload?.conversation;
+        if (!activeReq || !res.ok || !conversation) return;
+        const msgs: ChatMessage[] = (payload?.messages ?? []).map((m) => ({ id: m.id, role: m.role, content: m.content }));
+        setMessages(msgs.length ? msgs : [createGreeting(mode)]);
+        setConversationId(conversation.id);
+        if (conversation.tool_id && toolModes.some((t)=>t.id===conversation.tool_id)) setMode(conversation.tool_id as ToolModeId);
+      } catch {}
+    })();
+    return () => { activeReq = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -183,7 +206,21 @@ export function ToolsWorkspace() {
     if (pendingId) removeEmptyAssistant(pendingId);
   }
 
-  async function run(history: ChatMessage[], assistantId: string, attachments?: ChatAttachment[]) {
+  async function ensureConversationId(titleSeed: string) {
+    if (conversationId) return conversationId;
+    try {
+      const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: titleSeed.slice(0, 80) || "Percakapan baru", kind: "tool", tool_id: mode }) });
+      const payload = await res.json().catch(() => null) as { conversation?: { id: string } } | null;
+      const id = payload?.conversation?.id;
+      if (res.ok && id) { setConversationId(id); window.history.replaceState(null, "", `/tools?c=${id}`); return id; }
+    } catch {}
+    return null;
+  }
+  async function persistMessage(convId: string, role: "user"|"assistant", content: string, metadata?: Record<string, unknown>) {
+    try { await fetch(`/api/conversations/${convId}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, content, metadata }) }); } catch {}
+  }
+
+  async function run(history: ChatMessage[], assistantId: string, attachments?: ChatAttachment[], persist?: { convId: string | null; model: string }) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -191,6 +228,7 @@ export function ToolsWorkspace() {
     setError(null);
     setStatus("waiting");
 
+    let finalText = "";
     try {
       await streamChat({
         messages: history.map(({ role: msgRole, content }) => ({ role: msgRole, content })),
@@ -199,6 +237,7 @@ export function ToolsWorkspace() {
         attachments: attachments?.map((a) => ({ dataUrl: a.dataUrl, mimeType: a.mimeType, name: a.name })),
         signal: controller.signal,
         onDelta: (text) => {
+          finalText += text;
           setStatus((current) => (current === "waiting" ? "streaming" : current));
           appendDelta(assistantId, text);
         },
@@ -207,6 +246,7 @@ export function ToolsWorkspace() {
         },
       });
       void refreshCredits();
+      if (persist?.convId && finalText.trim()) await persistMessage(persist.convId, "assistant", finalText, { model: "saku-ai-tools", toolId: mode });
       setStatus("idle");
     } catch (caught) {
       if (controller.signal.aborted) {
@@ -245,7 +285,11 @@ export function ToolsWorkspace() {
     setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
     setInput("");
     setPendingAttachments([]);
-    void run(history, assistantId, attachments);
+    void (async () => {
+      const convId = await ensureConversationId(value || attachments?.[0]?.name || "Percakapan Tool");
+      if (convId) await persistMessage(convId, "user", userMessage.content, { toolId: mode, attachments: attachments?.map((a)=>({name:a.name,mimeType:a.mimeType,kind:a.mimeType.startsWith("image/")?"image":"document"})) });
+      await run(history, assistantId, attachments, { convId, model: mode });
+    })();
   }
 
   function regenerate() {

@@ -3,31 +3,20 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ChevronRight, ChevronsUpDown, HelpCircle, Menu, Plus, Sparkles, X } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, HelpCircle, Menu, Plus, X } from "lucide-react";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
-import { useCredits } from "@/components/credits/credit-provider";
+import { CreditCard } from "@/components/credits/credit-card";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { GlobalSearch } from "@/components/layout/global-search";
 import { NotificationsMenu } from "@/components/layout/notifications-menu";
 import { Logo } from "@/components/brand/logo";
 import { Avatar } from "@/components/ui/avatar";
-import { Progress } from "@/components/ui/progress";
 import { appNav } from "@/lib/data/navigation";
 import { cn } from "@/lib/utils";
-
-function formatCredits(value: number) {
-  return new Intl.NumberFormat("id-ID").format(Math.max(0, value));
-}
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const { user } = useAuthUser();
-  const { credits, loading, error } = useCredits();
-  const balance = credits?.balance ?? 0;
-  const allowance = credits?.monthlyAllowance ?? 2000;
-  const used = Math.max(0, allowance - balance);
-  const usedPercent = allowance > 0 ? Math.min(100, Math.max(0, (used / allowance) * 100)) : 0;
-  const planLabel = credits?.planLabel ?? "Paket Gratis";
 
   return (
     <div className="flex h-full flex-col border-r border-white/[0.06] bg-[#08080d]">
@@ -116,45 +105,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="space-y-3 p-3">
-        <div className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-linear-to-br from-violet/[0.12] via-surface to-blue/[0.06] p-3.5">
-          <div className="pointer-events-none absolute -top-8 -right-6 size-20 rounded-full bg-violet/20 blur-2xl" />
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
-              <Sparkles className="size-3.5 text-violet-soft" />
-              {planLabel}
-            </span>
-            <span className="font-mono text-[11px] text-ink tabular-nums">
-              {loading ? "..." : formatCredits(allowance)}
-            </span>
-          </div>
-          <p className="mt-2 text-[13px] font-semibold tracking-tight text-ink tabular-nums">
-            {loading ? "Memuat..." : error ? `â€” / ${formatCredits(allowance)}` : `${formatCredits(used)} / ${formatCredits(allowance)}`}
-          </p>
-          <p className="mt-0.5 text-[10.5px] text-faint">
-            {error ? "Kredit belum bisa dimuat" : "Kredit terpakai periode ini"}
-          </p>
-          {credits?.periodEnd ? (
-            <p className="mt-1 text-[9.5px] text-faint">Reset: {new Date(credits.periodEnd).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</p>
-          ) : null}
-          <Progress value={usedPercent} className="mt-2.5 h-1" aria-label="Kredit terpakai periode ini" />
-          <div className="mt-2.5 flex items-center justify-between gap-2">
-            <Link
-              href="/credits"
-              onClick={onNavigate}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted transition-colors hover:text-ink"
-            >
-              Riwayat
-            </Link>
-            <Link
-              href="/upgrade"
-              onClick={onNavigate}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-violet-soft transition-colors hover:text-white"
-            >
-              Tingkatkan paket
-              <ChevronRight className="size-3" />
-            </Link>
-          </div>
-        </div>
+        <CreditCard compact />
 
         <AccountMenu variant="sidebar" />
       </div>
@@ -274,5 +225,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
 
 

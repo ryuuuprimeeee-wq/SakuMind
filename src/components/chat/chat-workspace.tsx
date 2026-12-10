@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowUp,
   Check,
@@ -78,6 +79,8 @@ export function ChatWorkspace() {
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [composerMode, setComposerMode] = useState<"chat" | "image">("chat");
+  const searchParams = useSearchParams();
+  const [conversationId, setConversationId] = useState<string | null>(searchParams.get("c"));
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -93,6 +96,30 @@ export function ChatWorkspace() {
   const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
   const ALLOWED_DOC_MIME = new Set(["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/csv", "application/csv", "text/markdown", "application/json"]);
   const ALLOWED_DOC_EXT = new Set([".pdf", ".docx", ".txt", ".csv", ".md", ".json"]);
+
+  useEffect(() => {
+    const c = searchParams.get("c");
+    if (!c) return;
+    let activeReq = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/conversations/${c}`, { cache: "no-store" });
+        const payload = await res.json().catch(() => null) as { conversation?: { id: string; title: string }; messages?: Array<{ id: string; role: "user"|"assistant"; content: string; metadata?: Record<string, unknown> }> } | null;
+        if (!activeReq || !res.ok || !payload?.conversation) return;
+        const msgs: ChatMessage[] = (payload.messages ?? []).map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          kind: typeof m.metadata?.imageUrl === "string" ? "image" : "text",
+          imageUrl: typeof m.metadata?.imageUrl === "string" ? m.metadata.imageUrl : undefined,
+        }));
+        setConversations([{ id: payload.conversation.id, title: payload.conversation.title, messages: msgs.length ? msgs : [{ id: nextMessageId("greeting"), role: "assistant", content: GREETING }] }]);
+        setActiveId(payload.conversation.id);
+        setConversationId(payload.conversation.id);
+      } catch {}
+    })();
+    return () => { activeReq = false; };
+  }, [searchParams]);
 
   const active = conversations.find((item) => item.id === activeId) ?? conversations[0];
   const messages = active.messages;
@@ -154,17 +181,19 @@ export function ChatWorkspace() {
   }
 
   async function run(
-    conversationId: string,
+    localConversationId: string,
     history: ChatMessage[],
     assistantId: string,
     attachments?: ChatAttachment[],
+    persist?: { convId: string | null; userText: string; attachments?: ChatAttachment[] },
   ) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    pendingRef.current = { conversationId, assistantId };
+    pendingRef.current = { conversationId: localConversationId, assistantId };
     setError(null);
     setStatus("waiting");
+    let finalText = "";
 
     try {
       await streamChat({
@@ -173,8 +202,9 @@ export function ChatWorkspace() {
         attachments: attachments?.map((a) => ({ dataUrl: a.dataUrl, mimeType: a.mimeType, name: a.name })),
         signal: controller.signal,
         onDelta: (text) => {
+          finalText += text;
           setStatus((current) => (current === "waiting" ? "streaming" : current));
-          appendDelta(conversationId, assistantId, text);
+          appendDelta(localConversationId, assistantId, text);
         },
         onCredits: (next) => {
           setBalance(next.balance);
@@ -182,8 +212,14 @@ export function ChatWorkspace() {
       });
       void refreshCredits();
       setStatus("idle");
+      if (persist?.convId && finalText.trim()) {
+        await persistMessage(persist.convId, "assistant", finalText, { model });
+      }
     } catch (caught) {
       if (controller.signal.aborted) {
+        if (persist?.convId && finalText.trim()) {
+          await persistMessage(persist.convId, "assistant", finalText, { model, stopped: true });
+        }
         setStatus("idle");
         return;
       }
@@ -194,7 +230,7 @@ export function ChatWorkspace() {
       );
       void refreshCredits();
       setStatus("idle");
-      removeEmptyAssistant(conversationId, assistantId);
+      removeEmptyAssistant(localConversationId, assistantId);
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       if (pendingRef.current?.assistantId === assistantId) pendingRef.current = null;
@@ -256,6 +292,35 @@ export function ChatWorkspace() {
 
   function removeAttachment(index: number) {
     setPendingAttachments((current) => current.filter((_, i) => i !== index));
+  }
+
+  async function ensureConversationId(titleSeed: string) {
+    if (conversationId) return conversationId;
+    try {
+      const res = await fetch("/api/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: titleSeed.slice(0, 80) || "Percakapan baru", kind: "chat", model }),
+      });
+      const payload = await res.json().catch(() => null) as { conversation?: { id: string } } | null;
+      const id = payload?.conversation?.id;
+      if (res.ok && id) {
+        setConversationId(id);
+        window.history.replaceState(null, "", `/chat?c=${id}`);
+        return id;
+      }
+    } catch {}
+    return null;
+  }
+
+  async function persistMessage(convId: string, role: "user" | "assistant", content: string, metadata?: Record<string, unknown>) {
+    try {
+      await fetch(`/api/conversations/${convId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, content, metadata }),
+      });
+    } catch {}
   }
 
   async function sendImage(prompt: string) {
@@ -357,21 +422,21 @@ export function ChatWorkspace() {
       return;
     }
 
-    const conversationId = active.id;
+    const localId = active.id;
     const attachments = hasAttachments ? [...pendingAttachments] : undefined;
     const userMessage: ChatMessage = {
       id: nextMessageId("user"),
       role: "user",
-      content: value || (hasAttachments ? "Tolong analisis gambar ini." : ""),
+      content: value || (hasAttachments ? "Tolong analisis lampiran ini." : ""),
       attachments,
     };
     const assistantId = nextMessageId("assistant");
     const history = [...active.messages, userMessage];
-    const nextTitle = active.title === DEFAULT_TITLE ? deriveTitle(value || attachments?.[0]?.name || "Analisis gambar") : active.title;
+    const nextTitle = active.title === DEFAULT_TITLE ? deriveTitle(value || attachments?.[0]?.name || "Analisis lampiran") : active.title;
 
     setConversations((current) =>
       current.map((conversation) =>
-        conversation.id === conversationId
+        conversation.id === localId
           ? {
               ...conversation,
               title: nextTitle,
@@ -385,7 +450,15 @@ export function ChatWorkspace() {
     );
     setInput("");
     setPendingAttachments([]);
-    void run(conversationId, history, assistantId, attachments);
+    void (async () => {
+      const convId = await ensureConversationId(nextTitle);
+      if (convId) {
+        await persistMessage(convId, "user", userMessage.content, {
+          attachments: attachments?.map((a) => ({ name: a.name, mimeType: a.mimeType, kind: a.mimeType.startsWith("image/") ? "image" : "document" })),
+        });
+      }
+      await run(localId, history, assistantId, attachments, { convId, userText: userMessage.content, attachments });
+    })();
   }
 
   function stop() {
@@ -930,5 +1003,6 @@ export function ChatWorkspace() {
     </div>
   );
 }
+
 
 
