@@ -93,7 +93,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
 
             <div className="flex items-center gap-2 text-[10px] text-faint">
               <Sparkles className="size-3 text-violet-soft" />
-              Gratis untuk memulai · 2.000 kredit setiap bulan
+              Gratis untuk memulai · 2.000 kredit setiap 24 jam
             </div>
           </div>
         </div>

@@ -10,12 +10,12 @@ const faqs = [
   {
     question: "Apakah saya perlu kartu kredit untuk mulai?",
     answer:
-      "Tidak. Paket Gratis berlaku selamanya dan menyertakan 2.000 kredit setiap bulan. Anda bisa mencoba chat, alat AI, dan riwayat sebelum memutuskan apakah paket berbayar layak untuk Anda.",
+      "Tidak. Paket Gratis berlaku selamanya dan menyertakan 2.000 kredit yang direset otomatis setiap 24 jam. Anda bisa mencoba chat, alat AI, dan riwayat sebelum memutuskan apakah paket berbayar layak untuk Anda.",
   },
   {
     question: "Bagaimana cara kerja kredit?",
     answer:
-      "Setiap permintaan AI memakai sejumlah kecil kredit, tergantung model dan panjang jawaban. Sebagian besar tugas harian hanya memakai beberapa kredit, dan saldo Anda diperbarui di awal setiap siklus bulanan.",
+      "Setiap permintaan AI memakai sejumlah kecil kredit, tergantung model dan panjang jawaban. Sebagian besar tugas harian hanya memakai beberapa kredit, dan saldo gratis Anda diperbarui otomatis setiap 24 jam.",
   },
   {
     question: "Apakah data saya dipakai untuk melatih model AI?",

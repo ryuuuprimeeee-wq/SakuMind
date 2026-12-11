@@ -86,7 +86,7 @@ export function NotificationsMenu() {
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-medium text-ink">Paket Gratis aktif</p>
                 <p className="mt-0.5 text-[10px] leading-relaxed text-faint">
-                  2.000 kredit per bulan. Tanpa kartu kredit.
+                  2.000 kredit setiap 24 jam. Tanpa kartu kredit.
                 </p>
                 <Link
                   href="/settings"

@@ -453,7 +453,7 @@ export async function POST(request: Request) {
   try {
     const account = await getOrCreateCreditAccount(user.id);
     if (account.balance < 1) {
-      return jsonError(402, "insufficient_credits", "Kredit Anda habis. Tingkatkan paket atau tunggu reset bulanan untuk melanjutkan.");
+      return jsonError(402, "insufficient_credits", "Kredit Anda habis. Tingkatkan paket atau tunggu reset otomatis 24 jam.");
     }
     if (account.balance < reserveAmount) {
       return jsonError(402, "insufficient_credits", `Kredit Anda tidak cukup untuk permintaan ini. Perkiraan kebutuhan ${reserveAmount} kredit, saldo Anda ${account.balance} kredit.`);

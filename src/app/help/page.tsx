@@ -60,7 +60,7 @@ const topics = [
     icon: Sparkles,
     question: "Apakah SakuMind AI gratis?",
     answer:
-      "Ya. Paket Gratis memberi Anda 2.000 kredit setiap bulan tanpa kartu kredit. Kredit dipakai saat Anda mengirim permintaan ke AI. Peningkatan paket akan tersedia pada tahap berikutnya.",
+      "Ya. Paket Gratis memberi Anda 2.000 kredit yang direset otomatis setiap 24 jam tanpa kartu kredit. Kredit dipakai saat Anda mengirim permintaan ke AI. Peningkatan paket akan tersedia pada tahap berikutnya.",
   },
   {
     icon: BookOpen,

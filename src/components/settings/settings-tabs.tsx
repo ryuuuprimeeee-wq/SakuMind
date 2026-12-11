@@ -486,7 +486,7 @@ export function SettingsTabs() {
                     key: "credits" as const,
                     icon: Zap,
                     title: "Peringatan kredit dan penggunaan",
-                    description: "Pemberitahuan saat Anda mencapai 80% kredit bulanan.",
+                    description: "Pemberitahuan saat Anda mencapai 80% kredit periode ini.",
                   },
                   {
                     key: "drops" as const,

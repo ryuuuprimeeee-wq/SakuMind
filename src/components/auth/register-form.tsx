@@ -177,7 +177,7 @@ export function RegisterForm() {
         Buat ruang kerja Anda
       </h1>
       <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
-        Gratis selamanya, dengan 2.000 kredit setiap bulan. Tanpa kartu kredit.
+        Gratis selamanya, dengan 2.000 kredit setiap 24 jam. Tanpa kartu kredit.
       </p>
 
       {!isSupabaseConfigured ? (

@@ -14,7 +14,7 @@ const plans = [
     cta: "Mulai gratis",
     featured: false,
     features: [
-      "2.000 kredit setiap bulan",
+      "2.000 kredit setiap 24 jam",
       "AI Chat dengan model inti",
       "Akses 8 alat AI",
       "Riwayat percakapan 30 hari",
@@ -144,8 +144,8 @@ export function Pricing() {
         </div>
 
         <p className="mt-6 text-center text-[11px] text-faint">
-          Harga dalam Dolar AS. Ditagih bulanan. Pajak dapat berlaku. Pembelian
-          paket berbayar belum tersedia pada tahap ini.
+          Harga dalam Dolar AS. Pajak dapat berlaku. Pembelian paket berbayar
+          belum tersedia pada tahap ini.
         </p>
       </div>
     </section>

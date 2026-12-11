@@ -140,7 +140,7 @@ export default function AboutPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 {[
                   { value: "8", label: "alat AI siap pakai" },
-                  { value: "2.000", label: "kredit gratis tiap bulan" },
+                  { value: "2.000", label: "kredit gratis setiap 24 jam" },
                   { value: "1", label: "ruang kerja untuk semua tugas" },
                   { value: "0", label: "biaya untuk memulai" },
                 ].map((stat) => (

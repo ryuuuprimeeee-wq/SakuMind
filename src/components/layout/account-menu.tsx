@@ -125,7 +125,7 @@ export function AccountMenu({ variant }: AccountMenuProps) {
               <Zap className="size-3 text-violet-soft" />
               Paket Gratis
             </p>
-            <p className="mt-0.5 text-[9px] text-faint">2.000 kredit per bulan</p>
+            <p className="mt-0.5 text-[9px] text-faint">2.000 kredit / 24 jam</p>
             <Link
               href="/settings"
               onClick={() => setOpen(false)}

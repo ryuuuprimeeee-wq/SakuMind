@@ -121,7 +121,7 @@ export function CreditHistory() {
                 {creditsLoading ? "..." : formatCredits(used)}
                 <span className="ml-2 text-[14px] font-medium text-muted">/ {formatCredits(allowance)}</span>
               </p>
-              <p className="mt-1 text-[12px] text-muted">Kredit terpakai bulan ini ({credits?.planLabel ?? "Paket Gratis"}).</p>
+              <p className="mt-1 text-[12px] text-muted">Kredit terpakai periode ini ({credits?.planLabel ?? "Paket Gratis"}).</p>
             </div>
             <span className="flex size-10 items-center justify-center rounded-xl border border-violet/20 bg-violet/10 text-violet-soft">
               <Coins className="size-4.5" />

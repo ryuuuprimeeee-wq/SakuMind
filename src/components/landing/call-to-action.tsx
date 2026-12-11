@@ -41,7 +41,7 @@ export function CallToAction() {
             </Link>
           </div>
           <p className="mt-4 text-[11px] text-faint">
-            Paket gratis selamanya · 2.000 kredit per bulan · Tanpa kartu kredit
+            Paket gratis selamanya · 2.000 kredit setiap 24 jam · Tanpa kartu kredit
           </p>
         </div>
 

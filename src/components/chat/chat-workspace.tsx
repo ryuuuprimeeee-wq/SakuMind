@@ -468,7 +468,7 @@ export function ChatWorkspace() {
     const hasAttachments = pendingAttachments.length > 0;
     if ((!value && !hasAttachments) || busy || !active) return;
     if (credits && credits.balance < 1) {
-      setError("Kredit Anda habis. Tingkatkan paket atau tunggu reset bulanan.");
+      setError("Kredit Anda habis. Tingkatkan paket atau tunggu reset otomatis 24 jam.");
       return;
     }
 
