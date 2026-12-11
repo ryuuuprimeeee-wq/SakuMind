@@ -631,3 +631,9 @@ drop policy if exists "messages_delete_own" on public.messages;
 create policy "messages_delete_own"
   on public.messages for delete
   using (auth.uid() = user_id);
+
+
+-- Grants (required in addition to RLS)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.conversations to authenticated;
+grant select, insert, update, delete on table public.messages to authenticated;

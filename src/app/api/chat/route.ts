@@ -13,6 +13,9 @@ import { parseIncomingAttachments, type ParsedAttachment } from "@/lib/ai/attach
 
 export const maxDuration = 60;
 
+const UPSTREAM_TIMEOUT_MS = Number(process.env.NINEROUTER_TIMEOUT_MS ?? 25000);
+const UPSTREAM_STREAM_IDLE_MS = Number(process.env.NINEROUTER_STREAM_IDLE_MS ?? 20000);
+
 // Gentle per-user rate limit (server-side). Configurable.
 const CHAT_RATE_LIMIT = {
   maxRequests: Number(process.env.CHAT_RATE_LIMIT_MAX ?? 40), // messages per window
@@ -286,10 +289,17 @@ function streamResponse(args: {
 
       send("meta", { model: requestedModel });
 
+      let idleTimer: ReturnType<typeof setTimeout> | null = null;
+      const resetIdle = () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => { void reader.cancel("idle_timeout").catch(() => {}); }, UPSTREAM_STREAM_IDLE_MS);
+      };
       try {
+        resetIdle();
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
+          resetIdle();
           buffer += decoder.decode(value, { stream: true });
 
           let newlineIndex = buffer.indexOf("\n");
@@ -323,7 +333,9 @@ function streamResponse(args: {
 
         if (receivedChars === 0) {
           await settleFailure("empty_response");
-          const message = providerError ? `Model AI mengembalikan error: ${providerError}` : "AI tidak menghasilkan jawaban. Coba lagi atau pilih model lain.";
+          const message = providerError
+            ? `Model AI (${upstreamModel}) mengembalikan error: ${providerError}`
+            : `AI (${upstreamModel}) tidak menghasilkan jawaban. Coba lagi atau pilih model lain.`;
           send("error", { code: "empty_response", message });
         } else {
           await settleSuccess();
@@ -338,6 +350,7 @@ function streamResponse(args: {
           send("error", { code: "stream_error", message: "Koneksi ke model AI terputus di tengah jawaban. Coba lagi." });
         }
       } finally {
+        if (idleTimer) clearTimeout(idleTimer);
         if (!settled) await settleFailure("aborted");
         try { controller.close(); } catch { /* closed */ }
         try { reader.releaseLock(); } catch { /* ignore */ }
@@ -444,6 +457,11 @@ export async function POST(request: Request) {
   for (const model of models) {
     const requestStartedAt = Date.now();
     let upstream: Response;
+    const timeoutController = new AbortController();
+    const timeout = setTimeout(() => timeoutController.abort(new Error("upstream_timeout")), UPSTREAM_TIMEOUT_MS);
+    const onClientAbort = () => timeoutController.abort(request.signal.reason);
+    if (request.signal.aborted) onClientAbort();
+    else request.signal.addEventListener("abort", onClientAbort, { once: true });
     try {
       upstream = await fetch(`${config.baseUrl}/chat/completions`, {
         method: "POST",
@@ -460,17 +478,24 @@ export async function POST(request: Request) {
           max_tokens: maxTokens,
           messages,
         }),
-        signal: request.signal,
+        signal: timeoutController.signal,
       });
     } catch {
+      clearTimeout(timeout);
+      request.signal.removeEventListener("abort", onClientAbort);
       if (request.signal.aborted) {
         await refundCreditReservation({ transactionId: reservation.transactionId, userId: user.id, reason: "cancelled_before_upstream" }).catch(() => {});
         return new Response(null, { status: 499 });
       }
-      lastError = { status: 502, code: "network", message: "Tidak dapat terhubung ke layanan AI. Periksa koneksi server/provider." };
-      logAiEvent("upstream_network_error", { model, hasImages, durationMs: Date.now() - requestStartedAt });
+      const isTimeout = timeoutController.signal.aborted;
+      lastError = isTimeout
+        ? { status: 504, code: "timeout", message: `Model AI (${model}) tidak merespons tepat waktu. Coba model lain.` }
+        : { status: 502, code: "network", message: "Tidak dapat terhubung ke layanan AI. Periksa koneksi server/provider." };
+      logAiEvent(isTimeout ? "upstream_timeout" : "upstream_network_error", { model, hasImages, durationMs: Date.now() - requestStartedAt });
       continue;
     }
+    clearTimeout(timeout);
+    request.signal.removeEventListener("abort", onClientAbort);
 
     const contentType = upstream.headers.get("content-type") ?? "";
     if (!upstream.ok) {
@@ -479,6 +504,8 @@ export async function POST(request: Request) {
       logAiEvent("upstream_http_error", { model, status: upstream.status, code: lastError.code, hasImages, durationMs: Date.now() - requestStartedAt });
       continue;
     }
+
+    logAiEvent("upstream_ok", { model, status: upstream.status, contentType, hasImages, durationMs: Date.now() - requestStartedAt });
 
     // Non-stream JSON fallback (some providers ignore stream:true)
     if (contentType.includes("application/json") && !contentType.includes("text/event-stream")) {
@@ -491,7 +518,7 @@ export async function POST(request: Request) {
         const upstreamModel = typeof parsed.model === "string" ? parsed.model : model;
         logAiEvent("upstream_json_response", { model: upstreamModel, status: upstream.status, chars: text.length, finishReason, hasImages, durationMs: Date.now() - requestStartedAt });
         if (!text) {
-          lastError = { status: 502, code: "empty_response", message: "AI tidak menghasilkan jawaban. Coba lagi atau pilih model lain." };
+          lastError = { status: 502, code: "empty_response", message: `AI (${upstreamModel}) tidak menghasilkan jawaban. Coba lagi atau pilih model lain.` };
           continue;
         }
         const actualAmount = calculateChatCredits({
@@ -530,7 +557,7 @@ export async function POST(request: Request) {
     }
 
     if (!upstream.body) {
-      lastError = { status: 502, code: "empty_response", message: "Respons AI kosong. Coba lagi." };
+      lastError = { status: 502, code: "empty_response", message: `Respons AI kosong dari model (${model}). Coba lagi.` };
       continue;
     }
 

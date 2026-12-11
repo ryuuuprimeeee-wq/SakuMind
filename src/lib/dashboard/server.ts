@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getOrCreateCreditAccount } from "@/lib/credits/server";
 
@@ -52,6 +53,7 @@ function pct(part: number, total: number) {
 }
 
 export async function getDashboardStats(): Promise<DashboardStats> {
+  await connection();
   const supabase = await createSupabaseServerClient();
   const empty: DashboardStats = {
     conversations: 0,
