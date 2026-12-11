@@ -141,7 +141,9 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     updated_at: String(r.updated_at ?? ""),
   }));
 
-  // Weekly usage (last 7 days including today) based on completed credit usage txs (chat/image/tool usage)
+  // Weekly usage (last 7 days including today) based on credit usage txs (chat/image/tool usage).
+  // Include 'pending' too because reserve deducts balance immediately; stale pending (timeout-killed)
+  // still represents attempted usage and keeps dashboard consistent with credit balance.
   const now = new Date();
   const todayKey = dateKeyJakarta(now);
   const days: Array<{ label: string; dateKey: string; credits: number }> = [];
@@ -165,13 +167,14 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     const amount = Number(row.amount ?? 0);
     const createdAt = new Date(String(row.created_at ?? ""));
     if (Number.isNaN(createdAt.getTime())) continue;
-    if (status !== "completed") continue;
+    if (status !== "completed" && status !== "pending") continue;
     // Only count actual usage (not reset/refund/adjustment credits-back)
     const isUsage = type === "chat" || type === "image" || (type === "adjustment" && amount > 0);
     if (!isUsage) continue;
 
     const key = dateKeyJakarta(createdAt);
     const day = dayMap.get(key);
+    const inLast7 = Boolean(day);
     if (day) {
       day.credits += amount;
       total += amount;
@@ -183,7 +186,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       if (key >= prevStart && key <= prevEnd) previousTotal += amount;
     }
 
-    // distribution (all 14d window is fine; simple and real)
+    // Distribution uses same period as chart (last 7 days)
+    if (!inLast7) continue;
     if (type === "image") {
       otherCredits += amount;
     } else if (feature.startsWith("tool_")) {
@@ -191,18 +195,32 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     } else if (feature === "chat" || feature === "chat_vision" || feature === "chat_document") {
       chatCredits += amount;
     } else {
-      chatCredits += amount;
+      // Unknown/legacy usage category: count as Chat only when type is chat, otherwise Lainnya.
+      if (type === "chat") chatCredits += amount;
+      else otherCredits += amount;
     }
   }
 
   const changePercent = previousTotal > 0 ? Math.round(((total - previousTotal) / previousTotal) * 100) : null;
   const distTotal = chatCredits + toolCredits + otherCredits;
-  const chatPct = pct(chatCredits, distTotal);
-  const toolsPct = pct(toolCredits, distTotal);
+  let chatPct = pct(chatCredits, distTotal);
+  let toolsPct = pct(toolCredits, distTotal);
   let otherPct = pct(otherCredits, distTotal);
-  // normalize rounding
+  // normalize rounding so total is exactly 100 when there is usage
   const sumPct = chatPct + toolsPct + otherPct;
-  if (distTotal > 0 && sumPct !== 100) otherPct = Math.max(0, 100 - chatPct - toolsPct);
+  if (distTotal > 0 && sumPct !== 100) {
+    const diff = 100 - sumPct;
+    // add remainder to the largest bucket
+    const buckets = [
+      { key: "chat", v: chatCredits },
+      { key: "tools", v: toolCredits },
+      { key: "other", v: otherCredits },
+    ].sort((a, b) => b.v - a.v);
+    const target = buckets[0]?.key;
+    if (target === "chat") chatPct += diff;
+    else if (target === "tools") toolsPct += diff;
+    else otherPct += diff;
+  }
 
   return {
     conversations,

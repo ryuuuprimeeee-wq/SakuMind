@@ -1,4 +1,4 @@
-import {
+﻿import {
   LayoutDashboard,
   MessageSquare,
   Settings,
@@ -15,7 +15,7 @@ export type AppNavItem = {
 
 export const appNav: AppNavItem[] = [
   {
-    label: "Dasbor",
+    label: "Dashboard",
     href: "/dashboard",
     icon: LayoutDashboard,
     description: "Ringkasan ruang kerja Anda",
@@ -53,3 +53,4 @@ export const secondaryNav = [
   { label: "Pusat Bantuan", href: "/help", description: "Panduan dan pertanyaan umum" },
   { label: "Tentang Kami", href: "/about", description: "Kenali SakuMind AI dan pembuatnya" },
 ];
+

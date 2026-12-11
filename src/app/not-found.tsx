@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { ArrowLeft, LayoutDashboard } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { buttonVariants } from "@/components/ui/button";
@@ -38,14 +38,15 @@ export default function NotFound() {
             className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "w-full sm:w-auto")}
           >
             <LayoutDashboard className="size-4" />
-            Buka dasbor
+            Buka Dashboard
           </Link>
         </div>
       </main>
 
       <footer className="relative z-10 pb-8 text-center text-[10px] text-faint">
-        SakuMind AI · Asisten AI untuk Semua
+        SakuMind AI Â· Asisten AI untuk Semua
       </footer>
     </div>
   );
 }
+
