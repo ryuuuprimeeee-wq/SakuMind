@@ -1,5 +1,4 @@
 import {
-  History,
   LayoutDashboard,
   MessageSquare,
   Settings,
@@ -9,7 +8,7 @@ import {
 
 export type AppNavItem = {
   label: string;
-  href: "/dashboard" | "/chat" | "/tools" | "/history" | "/settings";
+  href: "/dashboard" | "/chat" | "/tools" | "/settings";
   icon: LucideIcon;
   description: string;
 };
@@ -32,12 +31,6 @@ export const appNav: AppNavItem[] = [
     href: "/tools",
     icon: Sparkles,
     description: "Alat siap pakai untuk tugas harian",
-  },
-  {
-    label: "Riwayat",
-    href: "/history",
-    icon: History,
-    description: "Semua percakapan dan hasil Anda",
   },
   {
     label: "Pengaturan",

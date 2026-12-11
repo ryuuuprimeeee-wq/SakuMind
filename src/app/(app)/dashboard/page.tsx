@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { Suspense } from "react";
 import {
   ArrowUpRight,
@@ -123,7 +123,7 @@ async function DashboardStatsSection() {
               <p className="mt-0.5 text-[10.5px] text-faint">Lanjutkan yang sudah dimulai</p>
             </div>
             <Link
-              href="/history"
+              href="/chat"
               className="inline-flex items-center gap-1 text-[11px] font-medium text-muted transition-colors hover:text-ink"
             >
               Lihat semua
@@ -291,3 +291,4 @@ export default function DashboardPage() {
     </div>
   );
 }
+

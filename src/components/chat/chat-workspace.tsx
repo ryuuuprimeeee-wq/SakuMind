@@ -682,13 +682,9 @@ export function ChatWorkspace() {
         </div>
 
         <div className="border-t border-white/[0.06] p-3">
-          <Link
-            href="/history"
-            className="flex items-center justify-between rounded-lg px-2 py-1.5 text-[10px] text-faint transition-colors hover:text-muted"
-          >
-            Lihat semua riwayat
-            <ArrowUp className="size-3 rotate-45" />
-          </Link>
+          <p className="px-2 py-1.5 text-[10px] text-faint">
+            Percakapan disimpan otomatis di akun Anda.
+          </p>
         </div>
       </aside>
 
