@@ -38,6 +38,8 @@ type Conversation = {
   messages: ChatMessage[];
 };
 
+type RemoteConversation = { id: string; title: string; updated_at: string; kind: "chat" | "tool" };
+
 type ChatStatus = "idle" | "waiting" | "streaming";
 
 function createConversation(id: string): Conversation {
@@ -82,6 +84,8 @@ export function ChatWorkspace() {
   const searchParams = useSearchParams();
   const [conversationId, setConversationId] = useState<string | null>(searchParams.get("c"));
   const conversationIdRef = useRef<string | null>(searchParams.get("c"));
+  const [remoteConversations, setRemoteConversations] = useState<RemoteConversation[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -97,6 +101,33 @@ export function ChatWorkspace() {
   const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
   const ALLOWED_DOC_MIME = new Set(["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/csv", "application/csv", "text/markdown", "application/json"]);
   const ALLOWED_DOC_EXT = new Set([".pdf", ".docx", ".txt", ".csv", ".md", ".json"]);
+
+  async function loadRemoteConversations() {
+    try {
+      const res = await fetch("/api/conversations?kind=chat", { cache: "no-store" });
+      const payload = await res.json().catch(() => null) as { conversations?: RemoteConversation[] } | null;
+      if (res.ok && payload?.conversations) setRemoteConversations(payload.conversations);
+    } catch (e) {
+      console.error("[history] load conversations failed", e);
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/conversations?kind=chat", { cache: "no-store" });
+        const payload = await res.json().catch(() => null) as { conversations?: RemoteConversation[] } | null;
+        if (active && res.ok && payload?.conversations) setRemoteConversations(payload.conversations);
+      } catch (e) {
+        console.error("[history] load conversations failed", e);
+      } finally {
+        if (active) setLoadingHistory(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const c = searchParams.get("c");
@@ -216,11 +247,13 @@ export function ChatWorkspace() {
       setStatus("idle");
       if (persist?.convId && finalText.trim()) {
         await persistMessage(persist.convId, "assistant", finalText, { model });
+        void loadRemoteConversations();
       }
     } catch (caught) {
       if (controller.signal.aborted) {
         if (persist?.convId && finalText.trim()) {
           await persistMessage(persist.convId, "assistant", finalText, { model, stopped: true });
+          void loadRemoteConversations();
         }
         setStatus("idle");
         return;
@@ -311,6 +344,7 @@ export function ChatWorkspace() {
         conversationIdRef.current = id;
         setConversationId(id);
         window.history.replaceState(null, "", `/chat?c=${id}`);
+        void loadRemoteConversations();
         return id;
       }
       console.error("[history] create conversation failed", res.status, payload?.error?.message);
@@ -335,6 +369,7 @@ export function ChatWorkspace() {
       console.error("[history] save message error", e);
     }
   }
+
 
   async function sendImage(prompt: string) {
     const value = prompt.trim();
@@ -521,12 +556,35 @@ export function ChatWorkspace() {
     inputRef.current?.focus();
   }
 
-  function selectConversation(id: string) {
-    if (id === active.id) return;
+  async function selectConversation(id: string) {
+    if (id === conversationIdRef.current && id === active.id) return;
     abortStream();
-    setActiveId(id);
     setInput("");
     setError(null);
+    try {
+      const res = await fetch(`/api/conversations/${id}`, { cache: "no-store" });
+      const payload = await res.json().catch(() => null) as { conversation?: { id: string; title: string }; messages?: Array<{ id: string; role: "user"|"assistant"; content: string; metadata?: Record<string, unknown> }> } | null;
+      if (!res.ok || !payload?.conversation) return;
+      const msgs: ChatMessage[] = (payload.messages ?? []).map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        kind: typeof m.metadata?.imageUrl === "string" ? "image" : "text",
+        imageUrl: typeof m.metadata?.imageUrl === "string" ? m.metadata.imageUrl : undefined,
+      }));
+      const conv: Conversation = { id: payload.conversation.id, title: payload.conversation.title, messages: msgs.length ? msgs : [{ id: nextMessageId("greeting"), role: "assistant", content: GREETING }] };
+      setConversations((cur) => {
+        const exists = cur.find((c) => c.id === conv.id);
+        if (exists) return cur.map((c) => c.id === conv.id ? conv : c);
+        return [conv, ...cur];
+      });
+      setActiveId(conv.id);
+      setConversationId(conv.id);
+      conversationIdRef.current = conv.id;
+      window.history.replaceState(null, "", `/chat?c=${conv.id}`);
+    } catch (e) {
+      console.error("[history] open conversation failed", e);
+    }
   }
 
   async function copyMessage(message: ChatMessage) {
@@ -539,7 +597,7 @@ export function ChatWorkspace() {
     }
   }
 
-  const filteredConversations = conversations.filter((conversation) =>
+  const filteredConversations = remoteConversations.filter((conversation) =>
     conversation.title.toLowerCase().includes(search.trim().toLowerCase()),
   );
 
@@ -579,14 +637,17 @@ export function ChatWorkspace() {
             Percakapan
           </p>
           <div className="space-y-0.5">
+            {loadingHistory && filteredConversations.length === 0 ? (
+              <p className="px-2.5 py-6 text-center text-[10px] text-faint">Memuat riwayat...</p>
+            ) : null}
             {filteredConversations.map((conversation) => (
               <button
                 key={conversation.id}
                 type="button"
-                onClick={() => selectConversation(conversation.id)}
+                onClick={() => void selectConversation(conversation.id)}
                 className={cn(
                   "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-                  conversation.id === active.id
+                  conversation.id === conversationId
                     ? "bg-white/[0.06]"
                     : "hover:bg-white/[0.035]",
                 )}
@@ -594,27 +655,27 @@ export function ChatWorkspace() {
                 <MessageSquarePlus
                   className={cn(
                     "mt-0.5 size-3 shrink-0",
-                    conversation.id === active.id ? "text-violet-soft" : "text-faint",
+                    conversation.id === conversationId ? "text-violet-soft" : "text-faint",
                   )}
                 />
                 <span className="min-w-0 flex-1">
                   <span
                     className={cn(
                       "block truncate text-[10.5px] font-medium",
-                      conversation.id === active.id ? "text-ink" : "text-muted",
+                      conversation.id === conversationId ? "text-ink" : "text-muted",
                     )}
                   >
                     {conversation.title}
                   </span>
                   <span className="mt-0.5 block text-[8.5px] text-faint">
-                    {conversation.messages.length} pesan
+                    {new Date(conversation.updated_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}
                   </span>
                 </span>
               </button>
             ))}
-            {filteredConversations.length === 0 ? (
+            {!loadingHistory && filteredConversations.length === 0 ? (
               <p className="px-2.5 py-6 text-center text-[10px] text-faint">
-                Percakapan tidak ditemukan.
+                Belum ada percakapan tersimpan.
               </p>
             ) : null}
           </div>

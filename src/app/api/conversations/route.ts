@@ -1,20 +1,33 @@
 ﻿import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-export async function GET() {
+export async function GET(request: Request) {
   const supabase = await createSupabaseServerClient();
   if (!supabase) return NextResponse.json({ error: { message: "Supabase belum dikonfigurasi." } }, { status: 503 });
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: { message: "Unauthorized" } }, { status: 401 });
 
-  const { data, error } = await supabase
+  const url = new URL(request.url);
+  const kind = url.searchParams.get("kind");
+  let query = supabase
     .from("conversations")
     .select("id,title,kind,tool_id,model,created_at,updated_at")
     .eq("user_id", user.id)
     .order("updated_at", { ascending: false })
     .limit(100);
+  if (kind === "chat" || kind === "tool") {
+    query = query.eq("kind", kind);
+  }
 
-  if (error) return NextResponse.json({ error: { message: "Gagal memuat riwayat." } }, { status: 500 });
+  const { data, error } = await query;
+
+  if (error) {
+    console.error("[conversations] list failed", error.message, error.code);
+    const hint = error.code === "42P01"
+      ? "Tabel percakapan belum ada. Jalankan migration supabase/migrations/20260510_chat_history.sql di Supabase SQL Editor."
+      : "Gagal memuat riwayat.";
+    return NextResponse.json({ error: { message: hint, detail: error.message } }, { status: 500 });
+  }
 
   const conversations = data ?? [];
   const ids = conversations.map((c) => c.id);
