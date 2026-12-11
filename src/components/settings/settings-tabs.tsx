@@ -295,12 +295,12 @@ export function SettingsTabs() {
               title="Tampilan"
               description="Atur suasana SakuMind AI. Preferensi ini akan tersinkron antar perangkat nanti."
             />
-            <Section title="Tema" description="SakuMind AI dirancang mengutamakan mode gelap.">
+            <Section title="Tema" description="Pilih tampilan yang paling nyaman untuk Anda.">
               <div className="grid gap-2.5 sm:grid-cols-3">
                 {[
-                  { key: "dark", label: "Gelap", icon: Moon, preview: "bg-[#0b0b11]" },
-                  { key: "light", label: "Terang", icon: Sun, preview: "bg-[#f2f2f7]" },
-                  { key: "system", label: "Sistem", icon: Monitor, preview: "bg-linear-to-br from-[#0b0b11] to-[#f2f2f7]" },
+                  { key: "dark", label: "Gelap", icon: Moon, preview: "bg-[#111318]", iconClass: "text-zinc-200" },
+                  { key: "light", label: "Terang", icon: Sun, preview: "bg-[#f5f5f7]", iconClass: "text-zinc-600" },
+                  { key: "system", label: "Sistem", icon: Monitor, preview: "bg-linear-to-r from-[#111318] from-50% to-[#f5f5f7] to-50%", iconClass: "text-violet-soft" },
                 ].map((option) => (
                   <button
                     key={option.key}
@@ -314,18 +314,13 @@ export function SettingsTabs() {
                     )}
                   >
                     <span
+                      data-theme-preview={option.key}
                       className={cn(
                         "flex h-14 items-center justify-center rounded-lg border border-white/[0.08]",
                         option.preview,
                       )}
                     >
-                      <option.icon
-                        className={cn(
-                          "size-4",
-                          option.key === "light" ? "text-zinc-500" : "text-white/70",
-                          option.key === "system" && "text-zinc-400",
-                        )}
-                      />
+                      <option.icon className={cn("size-4", option.iconClass)} />
                     </span>
                     <span className="mt-2 flex items-center justify-between text-[11px] font-medium text-ink">
                       {option.label}
