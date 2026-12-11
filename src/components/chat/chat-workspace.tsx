@@ -86,6 +86,7 @@ export function ChatWorkspace() {
   const conversationIdRef = useRef<string | null>(searchParams.get("c"));
   const [remoteConversations, setRemoteConversations] = useState<RemoteConversation[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [mobileListOpen, setMobileListOpen] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -543,6 +544,7 @@ export function ChatWorkspace() {
   }
 
   function startNewChat() {
+    setMobileListOpen(false);
     abortStream();
     const fresh = createConversation(nextMessageId("conversation"));
     setConversations((current) => [fresh, ...current]);
@@ -557,6 +559,7 @@ export function ChatWorkspace() {
   }
 
   async function selectConversation(id: string) {
+    setMobileListOpen(false);
     if (id === conversationIdRef.current && id === active.id) return;
     abortStream();
     setInput("");
@@ -610,7 +613,8 @@ export function ChatWorkspace() {
 
   return (
     <div className="grid h-full min-h-0 gap-3 xl:grid-cols-[236px_minmax(0,1fr)] 2xl:grid-cols-[236px_minmax(0,1fr)_292px]">
-      <aside className="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-surface/60 xl:flex">
+      {mobileListOpen ? <div className="fixed inset-0 z-50 bg-black/55 xl:hidden" onClick={() => setMobileListOpen(false)} /> : null}
+      <aside className={cn("min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-surface xl:flex", mobileListOpen ? "fixed inset-y-4 left-4 z-50 flex w-[min(320px,calc(100vw-2rem))] shadow-2xl" : "hidden")}>
         <div className="space-y-2.5 border-b border-white/[0.06] p-3">
           <button
             type="button"
@@ -694,6 +698,9 @@ export function ChatWorkspace() {
             <Sparkles className="size-3.5 text-white" />
           </span>
           <div className="min-w-0">
+            <button type="button" onClick={() => setMobileListOpen(true)} className="mr-1 inline-flex size-8 items-center justify-center rounded-lg border border-white/[0.08] text-muted xl:hidden" aria-label="Riwayat percakapan">
+              <MessageSquarePlus className="size-4" />
+            </button>
             <p className="truncate text-[12.5px] font-medium text-ink">{active.title}</p>
             <p className="flex items-center gap-1.5 text-[9.5px] text-faint">
               <span

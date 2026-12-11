@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function ChatPage() {
   return (
-    <div className="h-[calc(100dvh-11.25rem)] min-h-[540px] lg:h-[calc(100dvh-7.5rem)]">
+    <div className="h-[calc(100dvh-14rem)] min-h-[420px] lg:h-[calc(100dvh-7.5rem)]">
       <Suspense fallback={<div className="h-full rounded-2xl border border-white/[0.08] bg-surface/50" />}>
         <ChatWorkspace />
       </Suspense>

@@ -36,15 +36,26 @@ export type DashboardStats = {
   }>;
 };
 
-function dayLabel(date: Date) {
-  return new Intl.DateTimeFormat("id-ID", { weekday: "short" }).format(date).replace(".", "");
+const TZ = "Asia/Jakarta";
+
+function dateKeyJakarta(date: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const y = parts.find((p) => p.type === "year")?.value ?? "0000";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const d = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
 }
 
-function dateKeyLocal(date: Date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+function addDaysToDateKey(dateKey: string, deltaDays: number) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const base = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+  return base.toISOString().slice(0, 10);
+}
+
+function dayLabelFromKey(dateKey: string) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  return new Intl.DateTimeFormat("id-ID", { weekday: "short", timeZone: "UTC" }).format(date).replace(".", "");
 }
 
 function pct(part: number, total: number) {
@@ -132,10 +143,11 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 
   // Weekly usage (last 7 days including today) based on completed credit usage txs (chat/image/tool usage)
   const now = new Date();
+  const todayKey = dateKeyJakarta(now);
   const days: Array<{ label: string; dateKey: string; credits: number }> = [];
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    days.push({ label: dayLabel(d), dateKey: dateKeyLocal(d), credits: 0 });
+    const key = addDaysToDateKey(todayKey, -i);
+    days.push({ label: dayLabelFromKey(key), dateKey: key, credits: 0 });
   }
   const dayMap = new Map(days.map((d) => [d.dateKey, d]));
 
@@ -158,15 +170,17 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     const isUsage = type === "chat" || type === "image" || (type === "adjustment" && amount > 0);
     if (!isUsage) continue;
 
-    const key = dateKeyLocal(createdAt);
+    const key = dateKeyJakarta(createdAt);
     const day = dayMap.get(key);
     if (day) {
       day.credits += amount;
       total += amount;
     } else {
-      // previous 7 days window
-      const daysAgo = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(createdAt.getFullYear(), createdAt.getMonth(), createdAt.getDate()).getTime()) / 86400000);
-      if (daysAgo >= 7 && daysAgo <= 13) previousTotal += amount;
+      // previous 7 days window (Asia/Jakarta calendar days)
+      const today = todayKey;
+      const prevStart = addDaysToDateKey(today, -13);
+      const prevEnd = addDaysToDateKey(today, -7);
+      if (key >= prevStart && key <= prevEnd) previousTotal += amount;
     }
 
     // distribution (all 14d window is fine; simple and real)

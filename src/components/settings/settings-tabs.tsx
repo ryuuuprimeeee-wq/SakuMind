@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
 import { CreditCard as CreditSummaryCard } from "@/components/credits/credit-card";
+import { useTheme } from "@/components/theme/theme-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -104,9 +105,11 @@ export function SettingsTabs() {
     profileDraft.username ?? (user.authenticated ? (user.email.split("@")[0] ?? "") : "");
   const profileEmail = user.authenticated ? user.email : "";
   const [saved, setSaved] = useState(false);
-  const [theme, setTheme] = useState("dark");
-  const [accent, setAccent] = useState("violet");
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const { theme, setTheme, accent, setAccent } = useTheme();
+  const [reduceMotion, setReduceMotion] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("sakumind-reduce-motion") === "1";
+  });
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
   const [notifications, setNotifications] = useState({
     productEmail: true,
@@ -302,7 +305,7 @@ export function SettingsTabs() {
                   <button
                     key={option.key}
                     type="button"
-                    onClick={() => setTheme(option.key)}
+                    onClick={() => setTheme(option.key as "dark" | "light" | "system")}
                     className={cn(
                       "rounded-xl border p-2.5 text-left transition-colors",
                       theme === option.key
@@ -345,7 +348,7 @@ export function SettingsTabs() {
                   <button
                     key={option.value}
                     type="button"
-                    onClick={() => setAccent(option.value)}
+                    onClick={() => setAccent(option.value as "violet" | "blue" | "cyan" | "emerald" | "rose")}
                     aria-label={option.label}
                     aria-pressed={accent === option.value}
                     className={cn(

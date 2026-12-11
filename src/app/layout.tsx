@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
+import { ThemeProvider } from "@/components/theme/theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -42,6 +43,23 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
+const themeInitScript = `
+(() => {
+  try {
+    const t = localStorage.getItem('sakumind-theme') || 'dark';
+    const a = localStorage.getItem('sakumind-accent') || 'violet';
+    const rm = localStorage.getItem('sakumind-reduce-motion') === '1';
+    const resolved = t === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+    const root = document.documentElement;
+    root.dataset.theme = resolved;
+    root.dataset.accent = a;
+    root.classList.toggle('dark', resolved === 'dark');
+    root.classList.toggle('light', resolved === 'light');
+    root.style.colorScheme = resolved;
+    root.dataset.reduceMotion = rm ? 'true' : 'false';
+  } catch {}
+})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
@@ -49,8 +67,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${GeistSans.variable} ${GeistMono.variable} h-full`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body
-        className="noise-overlay min-h-full font-sans antialiased"
+        className="noise-overlay min-h-full bg-canvas font-sans text-ink antialiased"
         suppressHydrationWarning
       >
         <a
@@ -59,7 +80,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         >
           Lewati ke konten utama
         </a>
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

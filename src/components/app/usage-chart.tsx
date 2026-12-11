@@ -71,19 +71,19 @@ export function UsageChart({ days, total, changePercent, distribution }: UsageCh
           <svg viewBox={`0 0 ${width} ${height}`} className="h-[168px] w-full sm:h-[188px]" role="img" aria-label="Grafik penggunaan tujuh hari terakhir">
             <defs>
               <linearGradient id="usageFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.32" />
-                <stop offset="55%" stopColor="#8b5cf6" stopOpacity="0.08" />
-                <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+                <stop offset="0%" stopColor="var(--color-violet)" stopOpacity="0.32" />
+                <stop offset="55%" stopColor="var(--color-violet)" stopOpacity="0.08" />
+                <stop offset="100%" stopColor="var(--color-violet)" stopOpacity="0" />
               </linearGradient>
               <linearGradient id="usageLine" x1="0" y1="0" x2={width} y2="0" gradientUnits="userSpaceOnUse">
                 <stop offset="0%" stopColor="#8b5cf6" />
-                <stop offset="60%" stopColor="#7c8cf8" />
-                <stop offset="100%" stopColor="#60a5fa" />
+                <stop offset="60%" stopColor="var(--color-violet-soft)" />
+                <stop offset="100%" stopColor="var(--color-blue-soft)" />
               </linearGradient>
             </defs>
 
             {[40, 90, 140, 190].map((y) => (
-              <line key={y} x1="16" y1={y} x2={width - 16} y2={y} stroke="rgba(255,255,255,0.055)" strokeDasharray="3 5" />
+              <line key={y} x1="16" y1={y} x2={width - 16} y2={y} stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3 5" />
             ))}
 
             {areaPath ? <path d={areaPath} fill="url(#usageFill)" /> : null}
@@ -92,11 +92,11 @@ export function UsageChart({ days, total, changePercent, distribution }: UsageCh
               <g key={`${point.label}-${index}`}>
                 {index === points.length - 1 ? (
                   <>
-                    <circle cx={point.x} cy={point.y} r="9" fill="#60a5fa" fillOpacity="0.12" />
-                    <circle cx={point.x} cy={point.y} r="4" fill="#0b0b11" stroke="#7cb3ff" strokeWidth="2.5" />
+                    <circle cx={point.x} cy={point.y} r="9" fill="var(--color-blue-soft)" fillOpacity="0.12" />
+                    <circle cx={point.x} cy={point.y} r="4" fill="var(--color-surface)" stroke="var(--color-blue-soft)" strokeWidth="2.5" />
                   </>
                 ) : (
-                  <circle cx={point.x} cy={point.y} r="2.5" fill="#8b5cf6" fillOpacity="0.7" />
+                  <circle cx={point.x} cy={point.y} r="2.5" fill="var(--color-violet)" fillOpacity="0.7" />
                 )}
               </g>
             ))}

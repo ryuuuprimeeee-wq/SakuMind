@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { ChevronRight, ChevronsUpDown, HelpCircle, Menu, Plus, X } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, HelpCircle, Plus } from "lucide-react";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
 import { CreditCard } from "@/components/credits/credit-card";
 import { AccountMenu } from "@/components/layout/account-menu";
@@ -19,19 +18,9 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuthUser();
 
   return (
-    <div className="flex h-full flex-col border-r border-white/[0.06] bg-[#08080d]">
+    <div className="flex h-full flex-col border-r border-white/[0.06] bg-canvas">
       <div className="flex h-16 shrink-0 items-center justify-between px-5">
         <Logo href="/dashboard" />
-        {onNavigate ? (
-          <button
-            type="button"
-            onClick={onNavigate}
-            className="flex size-8 items-center justify-center rounded-lg text-muted hover:bg-white/[0.06] hover:text-ink lg:hidden"
-            aria-label="Tutup navigasi"
-          >
-            <X className="size-4.5" />
-          </button>
-        ) : null}
       </div>
 
       <div className="px-3">
@@ -115,7 +104,6 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const current = appNav.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
@@ -134,30 +122,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SidebarContent />
       </aside>
 
-      {mobileOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/65 backdrop-blur-sm"
-            onClick={() => setMobileOpen(false)}
-            aria-label="Tutup menu navigasi"
-          />
-          <div className="animate-fade-in absolute inset-y-0 left-0 w-[286px] shadow-2xl">
-            <SidebarContent onNavigate={() => setMobileOpen(false)} />
-          </div>
-        </div>
-      ) : null}
 
       <div className="relative z-10 flex min-h-dvh flex-col lg:pl-[268px]">
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.06] bg-canvas/75 px-4 backdrop-blur-xl sm:px-6">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="flex size-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-white/[0.06] hover:text-ink lg:hidden"
-            aria-label="Buka navigasi"
-          >
-            <Menu className="size-5" />
-          </button>
+          <Link href="/dashboard" className="inline-flex items-center lg:hidden" aria-label="SakuMind AI">
+            <span className="text-[14px] font-semibold tracking-tight text-ink">SakuMind</span>
+          </Link>
 
           <div className="flex min-w-0 items-center gap-2 text-[13px]">
             <span className="hidden text-faint sm:inline">Ruang kerja</span>
@@ -199,10 +169,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav
         data-app-bottom-nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-[#08080d]/95 backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.08] bg-canvas/95 backdrop-blur-xl lg:hidden"
         aria-label="Navigasi seluler"
       >
-        <div className="grid h-16 grid-cols-5">
+        <div className="grid h-16 grid-cols-4">
           {appNav.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
