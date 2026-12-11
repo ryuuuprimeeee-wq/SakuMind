@@ -339,3 +339,53 @@ html[data-theme="light"] [class*="shadow-[0_1px_0_0_rgba(255,255,255"] { box-sha
 html[data-theme="light"] [class*="from-violet-500"] { --tw-gradient-from: var(--color-violet) !important; }
 html[data-theme="light"] [class*="to-violet-700"] { --tw-gradient-to: color-mix(in srgb, var(--color-violet) 82%, black) !important; }
 html[data-theme="light"] [class*="placeholder:text-faint"]::placeholder { color: #8a8d99; }
+
+/* Theme option previews: must remain visually accurate in both light and dark modes */
+html[data-theme="light"] [data-theme-preview-card="dark"],
+html[data-theme="dark"] [data-theme-preview-card="dark"],
+[data-theme-preview-card="dark"] {
+  background-color: #17191F !important;
+  border-color: #30333D !important;
+}
+html[data-theme="light"] [data-theme-preview-card="dark"] .text-muted,
+html[data-theme="dark"] [data-theme-preview-card="dark"] .text-muted,
+[data-theme-preview-card="dark"] .text-muted,
+[data-theme-preview-card="dark"] span {
+  color: #F3F4F6;
+}
+html[data-theme="light"] [data-theme-preview-card="dark"] .text-violet-soft,
+[data-theme-preview-card="dark"] .text-violet-soft { color: #C4B5FD !important; }
+
+html[data-theme="light"] .theme-preview.theme-preview-dark,
+html[data-theme="dark"] .theme-preview.theme-preview-dark,
+.theme-preview.theme-preview-dark {
+  background-color: #101116 !important;
+  border-color: #30333D !important;
+  color: #F3F4F6 !important;
+}
+.theme-preview.theme-preview-dark svg {
+  color: #D1D5DB !important;
+}
+
+html[data-theme="light"] .theme-preview.theme-preview-light,
+html[data-theme="dark"] .theme-preview.theme-preview-light,
+.theme-preview.theme-preview-light {
+  background-color: #F5F5F7 !important;
+  border-color: #D4D4D8 !important;
+  color: #18181B !important;
+}
+.theme-preview.theme-preview-light svg {
+  color: #52525B !important;
+}
+
+html[data-theme="light"] .theme-preview.theme-preview-system,
+html[data-theme="dark"] .theme-preview.theme-preview-system,
+.theme-preview.theme-preview-system {
+  background: linear-gradient(90deg, #101116 0%, #101116 50%, #F5F5F7 50%, #F5F5F7 100%) !important;
+  border-color: #6B6F7A !important;
+  color: #E5E7EB !important;
+}
+.theme-preview.theme-preview-system svg {
+  color: #8B8CF8 !important;
+  filter: drop-shadow(0 0 0 rgba(0,0,0,0));
+}

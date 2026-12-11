@@ -298,16 +298,17 @@ export function SettingsTabs() {
             <Section title="Tema" description="Pilih tampilan yang paling nyaman untuk Anda.">
               <div className="grid gap-2.5 sm:grid-cols-3">
                 {[
-                  { key: "dark", label: "Gelap", icon: Moon, preview: "bg-[#111318]", iconClass: "text-zinc-200" },
-                  { key: "light", label: "Terang", icon: Sun, preview: "bg-[#f5f5f7]", iconClass: "text-zinc-600" },
-                  { key: "system", label: "Sistem", icon: Monitor, preview: "bg-linear-to-r from-[#111318] from-50% to-[#f5f5f7] to-50%", iconClass: "text-violet-soft" },
+                  { key: "dark" as const, label: "Gelap", icon: Moon },
+                  { key: "light" as const, label: "Terang", icon: Sun },
+                  { key: "system" as const, label: "Sistem", icon: Monitor },
                 ].map((option) => (
                   <button
                     key={option.key}
                     type="button"
-                    onClick={() => setTheme(option.key as "dark" | "light" | "system")}
+                    onClick={() => setTheme(option.key)}
+                    data-theme-preview-card={option.key}
                     className={cn(
-                      "rounded-xl border p-2.5 text-left transition-colors",
+                      "theme-option-card rounded-xl border p-2.5 text-left transition-colors",
                       theme === option.key
                         ? "border-violet/40 bg-violet/[0.06]"
                         : "border-white/[0.08] bg-white/[0.02] hover:border-white/[0.15]",
@@ -316,11 +317,20 @@ export function SettingsTabs() {
                     <span
                       data-theme-preview={option.key}
                       className={cn(
-                        "flex h-14 items-center justify-center rounded-lg border border-white/[0.08]",
-                        option.preview,
+                        "theme-preview flex h-14 items-center justify-center rounded-lg border",
+                        option.key === "dark" && "theme-preview-dark",
+                        option.key === "light" && "theme-preview-light",
+                        option.key === "system" && "theme-preview-system",
                       )}
                     >
-                      <option.icon className={cn("size-4", option.iconClass)} />
+                      <option.icon
+                        className={cn(
+                          "size-4",
+                          option.key === "dark" && "text-[#D1D5DB]",
+                          option.key === "light" && "text-[#52525B]",
+                          option.key === "system" && "text-[#8B8CF8]",
+                        )}
+                      />
                     </span>
                     <span className="mt-2 flex items-center justify-between text-[11px] font-medium text-ink">
                       {option.label}
@@ -331,10 +341,6 @@ export function SettingsTabs() {
                   </button>
                 ))}
               </div>
-              <p className="mt-2.5 text-[9.5px] text-faint">
-                Tema terang dan sistem masih berupa pratinjau visual sampai sistem
-                tema lengkap tersedia.
-              </p>
             </Section>
 
             <Section className="border-t border-white/[0.06]" title="Warna aksen">
