@@ -21,7 +21,7 @@ import {
 import { Avatar } from "@/components/ui/avatar";
 import { useAuthUser } from "@/components/auth/auth-user-provider";
 import { useCredits } from "@/components/credits/credit-provider";
-import { chatSuggestions, type ChatAttachment, type ChatMessage } from "@/lib/data/content";
+import { type ChatAttachment, type ChatMessage } from "@/lib/data/content";
 import { tools } from "@/lib/data/tools";
 import { chatModels, DEFAULT_MODEL_ID, type ChatModelId } from "@/lib/ai/models";
 import { ChatRequestError, streamChat } from "@/lib/ai/stream-client";
@@ -158,7 +158,6 @@ export function ChatWorkspace() {
   const active = conversations.find((item) => item.id === activeId) ?? conversations[0];
   const messages = active.messages;
   const busy = status !== "idle";
-  const showSuggestions = messages.length === 1;
 
   const lastAssistantId = (() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -842,27 +841,6 @@ export function ChatWorkspace() {
                 ),
               )}
             </div>
-
-            {showSuggestions ? (
-              <div className="mt-7 pl-0 sm:pl-10">
-                <p className="text-[9.5px] font-medium tracking-[0.1em] text-faint uppercase">
-                  Coba tanyakan
-                </p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {chatSuggestions.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      onClick={() => send(suggestion)}
-                      disabled={busy}
-                      className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-1.5 text-[10.5px] text-muted transition-colors hover:border-violet/25 hover:bg-violet/[0.07] hover:text-violet-soft disabled:opacity-50"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
 
             <div className="h-1" />
           </div>

@@ -213,8 +213,9 @@ function streamResponse(args: {
   displayModel: string;
   signal: AbortSignal;
   reservation: { transactionId: string; userId: string; reservedAmount: number };
+  retryNonStream?: () => Promise<{ text: string; usage: UsageNumbers | null; finishReason: string | null; upstreamModel: string } | null>;
 }) {
-  const { upstream, requestedModel, displayModel, signal, reservation } = args;
+  const { upstream, requestedModel, displayModel, signal, reservation, retryNonStream } = args;
   const encoder = new TextEncoder();
   const source = upstream.body;
   if (!source) throw new Error("Upstream response has no body");
@@ -234,6 +235,7 @@ function streamResponse(args: {
       let settled = false;
       let finishReason: string | null = null;
       let providerError: string | null = null;
+      let sawReasoning = false;
       const startedAt = Date.now();
 
       const settleSuccess = async () => {
@@ -323,20 +325,51 @@ function streamResponse(args: {
             if (err) providerError = err;
             const fr = extractFinishReason(chunk);
             if (fr) finishReason = fr;
+            if (!sawReasoning) {
+              const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
+              const c0 = (choices[0] ?? {}) as Record<string, unknown>;
+              const delta = ((c0.delta ?? c0.message) ?? {}) as Record<string, unknown>;
+              if (typeof delta.reasoning === "string" || typeof delta.reasoning_content === "string" || Array.isArray(delta.reasoning_details)) {
+                sawReasoning = true;
+              }
+            }
 
             const text = extractDeltaText(chunk);
             if (text) { receivedChars += text.length; send("delta", { text }); }
           }
         }
 
-        logAiEvent("stream_complete", { model: upstreamModel, chars: receivedChars, finishReason, durationMs: Date.now() - startedAt, hadUsage: Boolean(usage), providerError: providerError ? "yes" : "no" });
+        logAiEvent("stream_complete", { model: upstreamModel, chars: receivedChars, finishReason, durationMs: Date.now() - startedAt, hadUsage: Boolean(usage), sawReasoning, providerError: providerError ? "yes" : "no" });
 
         if (receivedChars === 0) {
-          await settleFailure("empty_response");
-          const message = providerError
-            ? `Model AI (${upstreamModel}) mengembalikan error: ${providerError}`
-            : `AI (${upstreamModel}) tidak menghasilkan jawaban. Coba lagi atau pilih model lain.`;
-          send("error", { code: "empty_response", message });
+          // Some providers/models return reasoning-only or empty stream; try one non-stream fallback.
+          let recovered: { text: string; usage: UsageNumbers | null; finishReason: string | null; upstreamModel: string } | null = null;
+          if (!providerError && retryNonStream) {
+            try {
+              recovered = await retryNonStream();
+            } catch {
+              recovered = null;
+            }
+          }
+
+          if (recovered?.text) {
+            upstreamModel = recovered.upstreamModel || upstreamModel;
+            usage = recovered.usage ?? usage;
+            finishReason = recovered.finishReason ?? finishReason;
+            receivedChars = recovered.text.length;
+            send("delta", { text: recovered.text });
+            await settleSuccess();
+            send("done", { model: upstreamModel, chars: receivedChars, usage, finishReason });
+            logAiEvent("stream_recovered_non_stream", { model: upstreamModel, chars: receivedChars, finishReason });
+          } else {
+            await settleFailure("empty_response");
+            const lengthHint = finishReason === "length" ? " (respons terpotong/budget token habis)" : "";
+            const message = providerError
+              ? `Model AI (${upstreamModel}) mengembalikan error: ${providerError}`
+              : `AI (${upstreamModel}) tidak menghasilkan jawaban${lengthHint}. Coba lagi atau pilih model lain.`;
+            logAiEvent("empty_response_detail", { model: upstreamModel, finishReason, hadUsage: Boolean(usage), sawReasoning, providerError: Boolean(providerError) });
+            send("error", { code: "empty_response", message });
+          }
         } else {
           await settleSuccess();
           send("done", { model: upstreamModel, chars: receivedChars, usage, finishReason });
@@ -411,7 +444,7 @@ export async function POST(request: Request) {
   const displayModel = isChatModelId(record.model) ? record.model : "saku-1";
   const systemPrompt = getSystemPrompt(record.mode);
   const codingMode = isCodingMode(record.mode);
-  const maxTokens = hasImages ? 2048 : codingMode ? 3072 : 2048;
+  const maxTokens = hasImages ? 2048 : codingMode ? 4096 : 4096;
   const docChars = attachments.filter((a) => a.kind === "document").reduce((sum, a) => sum + (a.text?.length ?? 0), 0);
   const messageChars = history.reduce((sum, turn) => sum + turn.content.length, 0) + systemPrompt.length + attachments.filter((a)=>a.kind==="image").length * 1200 + Math.min(docChars, 20000);
   const reserveAmount = estimateChatCredits({ modelId: displayModel, messageChars, maxOutputTokens: maxTokens });
@@ -569,6 +602,45 @@ export async function POST(request: Request) {
         displayModel,
         signal: request.signal,
         reservation: { transactionId: reservation.transactionId, userId: user.id, reservedAmount: reserveAmount },
+        retryNonStream: async () => {
+          if (request.signal.aborted) return null;
+          const retryController = new AbortController();
+          const retryTimeout = setTimeout(() => retryController.abort(new Error("upstream_timeout")), UPSTREAM_TIMEOUT_MS);
+          try {
+            const res = await fetch(`${config.baseUrl}/chat/completions`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${config.apiKey}`,
+                ...(process.env.OPENROUTER_SITE_URL ? { "HTTP-Referer": process.env.OPENROUTER_SITE_URL } : {}),
+                ...(process.env.OPENROUTER_APP_NAME ? { "X-Title": process.env.OPENROUTER_APP_NAME } : {}),
+              },
+              body: JSON.stringify({
+                model,
+                stream: false,
+                temperature: codingMode ? 0.2 : 0.7,
+                max_tokens: maxTokens,
+                messages,
+              }),
+              signal: retryController.signal,
+            });
+            clearTimeout(retryTimeout);
+            if (!res.ok) return null;
+            const raw = await res.text().catch(() => "");
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const text = extractDeltaText(parsed);
+            if (!text) return null;
+            return {
+              text,
+              usage: readUsage(parsed.usage),
+              finishReason: extractFinishReason(parsed),
+              upstreamModel: typeof parsed.model === "string" ? parsed.model : model,
+            };
+          } catch {
+            clearTimeout(retryTimeout);
+            return null;
+          }
+        },
       });
     } catch {
       lastError = { status: 502, code: "stream_error", message: "Respons AI tidak valid. Coba lagi." };
