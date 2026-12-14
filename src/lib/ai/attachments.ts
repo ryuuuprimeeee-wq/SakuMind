@@ -82,7 +82,10 @@ function normalizeMime(mimeType: string, name: string) {
 async function extractPdfText(buffer: Buffer): Promise<string> {
   const mod = await import("pdf-parse") as unknown as {
     default?: (b: Buffer) => Promise<{ text?: string }>;
-    PDFParse?: new (opts: { data: Uint8Array }) => { getText: () => Promise<{ text?: string }> };
+    PDFParse?: new (opts: { data: Uint8Array; verbosity?: number }) => {
+      getText: () => Promise<{ text?: string }>;
+      destroy: () => Promise<void>;
+    };
   };
   const pdfParse = mod.default;
   if (typeof pdfParse === "function") {
@@ -90,9 +93,13 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
     return String(result?.text ?? "").trim();
   }
   if (mod.PDFParse) {
-    const parser = new mod.PDFParse({ data: new Uint8Array(buffer) });
-    const result = await parser.getText();
-    return String(result?.text ?? "").trim();
+    const parser = new mod.PDFParse({ data: new Uint8Array(buffer), verbosity: 0 });
+    try {
+      const result = await parser.getText();
+      return String(result?.text ?? "").trim();
+    } finally {
+      await parser.destroy().catch(() => {});
+    }
   }
   throw new Error("Parser PDF tidak tersedia.");
 }
@@ -182,6 +189,30 @@ function unsupportedLegacyMessage(ext: string, name: string) {
   return `Format file tidak didukung: ${name}.`;
 }
 
+function sanitizeExtractionError(name: string, ext: string, err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  const msg = raw.toLowerCase();
+
+  if (msg.includes("password") || msg.includes("encrypted")) {
+    return `File ${name} terenkripsi/terkunci password sehingga tidak bisa dibaca.`;
+  }
+  if (ext === ".pdf" && (msg.includes("invalid pdf") || msg.includes("pdf header") || msg.includes("format error") || msg.includes("bad xref") || msg.includes("xref"))) {
+    return `File PDF ${name} tampak rusak atau tidak valid. Coba buka ulang lalu simpan/export ulang PDF tersebut.`;
+  }
+  if (ext === ".pdf" && (msg.includes("worker") || msg.includes("dommatrix") || msg.includes("canvas"))) {
+    return `Server gagal memproses PDF ${name} saat ekstraksi. Coba kirim ulang; jika masih gagal, export ulang PDF sebagai PDF standar.`;
+  }
+  if (msg.includes("no text") || msg.includes("tidak ada teks") || msg.includes("tidak ada data")) {
+    return raw || `Tidak ada teks yang bisa dibaca dari ${name}.`;
+  }
+
+  console.error("[attachments] extract failed", { name, ext, message: raw.slice(0, 300) });
+  if (ext === ".pdf") {
+    return `Gagal membaca isi PDF ${name}. File mungkin rusak, terenkripsi, atau formatnya tidak bisa diproses.`;
+  }
+  return `Gagal membaca isi file ${name}. Pastikan file tidak rusak.`;
+}
+
 export async function parseIncomingAttachments(input: unknown): Promise<{ attachments: ParsedAttachment[]; error?: string }> {
   if (!Array.isArray(input)) return { attachments: [] };
   const attachments: ParsedAttachment[] = [];
@@ -237,12 +268,13 @@ export async function parseIncomingAttachments(input: unknown): Promise<{ attach
           return { attachments: [], error: `Format dokumen tidak didukung: ${name}` };
         }
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "";
-        if (msg.includes("belum didukung")) return { attachments: [], error: msg };
-        return { attachments: [], error: `Gagal membaca isi file ${name}. Pastikan file tidak rusak.` };
+        return { attachments: [], error: sanitizeExtractionError(name, ext, e) };
       }
 
       if (!text.trim()) {
+        if (ext === ".pdf") {
+          return { attachments: [], error: `Tidak ada teks yang bisa dibaca dari PDF ${name}. Jika ini scan/gambar, gunakan PDF dengan teks selectable atau unggah gambarnya.` };
+        }
         return { attachments: [], error: `Tidak ada teks yang bisa dibaca dari ${name}.` };
       }
 
