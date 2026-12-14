@@ -1,4 +1,4 @@
-﻿export type IncomingAttachment = {
+export type IncomingAttachment = {
   name: string;
   mimeType: string;
   dataUrl: string;
@@ -18,20 +18,26 @@ const IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const DOC_MIME = new Set([
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.ms-powerpoint",
   "text/plain",
   "text/csv",
   "application/csv",
   "text/markdown",
+  "text/x-markdown",
   "application/json",
 ]);
 const TEXT_EXT = new Set([".txt", ".csv", ".md", ".json"]);
 const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
-const DOC_EXT = new Set([".pdf", ".docx", ".txt", ".csv", ".md", ".json"]);
+const DOC_EXT = new Set([".pdf", ".docx", ".doc", ".xlsx", ".xls", ".csv", ".pptx", ".ppt", ".txt", ".md", ".json"]);
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-const MAX_DOC_BYTES = 6 * 1024 * 1024;
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGES = 5;
-const MAX_DOCS = 3;
+const MAX_DOCS = 5;
 const MAX_EXTRACTED_CHARS = 20000;
 
 function extOf(name: string) {
@@ -57,6 +63,11 @@ function normalizeMime(mimeType: string, name: string) {
   if (mime === "application/octet-stream" || !mime) {
     if (ext === ".pdf") return "application/pdf";
     if (ext === ".docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (ext === ".doc") return "application/msword";
+    if (ext === ".xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    if (ext === ".xls") return "application/vnd.ms-excel";
+    if (ext === ".pptx") return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    if (ext === ".ppt") return "application/vnd.ms-powerpoint";
     if (ext === ".csv") return "text/csv";
     if (ext === ".txt") return "text/plain";
     if (ext === ".md") return "text/markdown";
@@ -69,7 +80,6 @@ function normalizeMime(mimeType: string, name: string) {
 }
 
 async function extractPdfText(buffer: Buffer): Promise<string> {
-  // pdf-parse v1/v2 compatibility
   const mod = await import("pdf-parse") as unknown as {
     default?: (b: Buffer) => Promise<{ text?: string }>;
     PDFParse?: new (opts: { data: Uint8Array }) => { getText: () => Promise<{ text?: string }> };
@@ -98,8 +108,65 @@ async function extractDocxText(buffer: Buffer): Promise<string> {
   return String(result?.value ?? "").trim();
 }
 
+async function extractSpreadsheetText(buffer: Buffer, name: string): Promise<string> {
+  const xlsx = await import("xlsx");
+  const workbook = xlsx.read(buffer, { type: "buffer", cellDates: true });
+  const sheetNames = workbook.SheetNames.slice(0, 8);
+  const parts: string[] = [];
+  for (const sheetName of sheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) continue;
+    const csv = xlsx.utils.sheet_to_csv(sheet, { blankrows: false }).trim();
+    if (!csv) continue;
+    const lines = csv.split(/\r?\n/).slice(0, 200);
+    parts.push(`## Sheet: ${sheetName}\n${lines.join("\n")}`);
+  }
+  if (parts.length === 0) {
+    throw new Error(`Tidak ada data yang bisa dibaca dari ${name}.`);
+  }
+  return parts.join("\n\n");
+}
+
+async function extractPptxText(buffer: Buffer, name: string): Promise<string> {
+  const JSZip = (await import("jszip")).default;
+  const zip = await JSZip.loadAsync(buffer);
+  const slideFiles = Object.keys(zip.files)
+    .filter((p) => /^ppt\/slides\/slide\d+\.xml$/.test(p))
+    .sort((a, b) => {
+      const na = Number(a.match(/slide(\d+)\.xml$/)?.[1] ?? 0);
+      const nb = Number(b.match(/slide(\d+)\.xml$/)?.[1] ?? 0);
+      return na - nb;
+    });
+
+  if (slideFiles.length === 0) {
+    throw new Error(`Tidak ada slide yang bisa dibaca dari ${name}.`);
+  }
+
+  const slides: string[] = [];
+  for (const [index, path] of slideFiles.entries()) {
+    const xml = await zip.files[path].async("string");
+    const texts = Array.from(xml.matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g))
+      .map((m) => m[1]
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .trim())
+      .filter(Boolean);
+    const unique = texts.filter((t, i) => t !== texts[i - 1]);
+    if (unique.length > 0) {
+      slides.push(`## Slide ${index + 1}\n${unique.join("\n")}`);
+    }
+  }
+
+  if (slides.length === 0) {
+    throw new Error(`Tidak ada teks yang bisa dibaca dari ${name}.`);
+  }
+  return slides.join("\n\n");
+}
+
 function extractPlainText(buffer: Buffer): string {
-  // Basic UTF-8 decode; strip null bytes.
   return buffer.toString("utf8").replace(/\u0000/g, "").trim();
 }
 
@@ -107,6 +174,12 @@ function truncateText(text: string, maxChars: number) {
   const normalized = text.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").trim();
   if (normalized.length <= maxChars) return normalized;
   return normalized.slice(0, maxChars) + "\n\n[Dokumen dipotong karena terlalu panjang]";
+}
+
+function unsupportedLegacyMessage(ext: string, name: string) {
+  if (ext === ".doc") return `Format .doc (Word lama) belum didukung untuk ekstraksi otomatis: ${name}. Simpan sebagai .docx atau PDF lalu unggah ulang.`;
+  if (ext === ".ppt") return `Format .ppt (PowerPoint lama) belum didukung untuk ekstraksi otomatis: ${name}. Simpan sebagai .pptx atau PDF lalu unggah ulang.`;
+  return `Format file tidak didukung: ${name}.`;
 }
 
 export async function parseIncomingAttachments(input: unknown): Promise<{ attachments: ParsedAttachment[]; error?: string }> {
@@ -141,7 +214,10 @@ export async function parseIncomingAttachments(input: unknown): Promise<{ attach
     }
 
     if (isDoc) {
-      if (bytes > MAX_DOC_BYTES) return { attachments: [], error: `Ukuran dokumen terlalu besar (maks 6MB): ${name}` };
+      if (ext === ".doc" || ext === ".ppt") {
+        return { attachments: [], error: unsupportedLegacyMessage(ext, name) };
+      }
+      if (bytes > MAX_DOC_BYTES) return { attachments: [], error: `Ukuran dokumen terlalu besar (maks 10MB): ${name}` };
       docCount++;
       if (docCount > MAX_DOCS) return { attachments: [], error: `Maksimal ${MAX_DOCS} dokumen per pesan.` };
 
@@ -151,12 +227,18 @@ export async function parseIncomingAttachments(input: unknown): Promise<{ attach
           text = await extractPdfText(parsed.buffer);
         } else if (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || ext === ".docx") {
           text = await extractDocxText(parsed.buffer);
-        } else if (mimeType === "text/csv" || mimeType === "text/plain" || mimeType === "text/markdown" || mimeType === "application/json" || TEXT_EXT.has(ext)) {
+        } else if (mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" || mimeType === "application/vnd.ms-excel" || ext === ".xlsx" || ext === ".xls") {
+          text = await extractSpreadsheetText(parsed.buffer, name);
+        } else if (mimeType === "application/vnd.openxmlformats-officedocument.presentationml.presentation" || ext === ".pptx") {
+          text = await extractPptxText(parsed.buffer, name);
+        } else if (mimeType === "text/csv" || mimeType === "text/plain" || mimeType === "text/markdown" || mimeType === "text/x-markdown" || mimeType === "application/json" || TEXT_EXT.has(ext)) {
           text = extractPlainText(parsed.buffer);
         } else {
           return { attachments: [], error: `Format dokumen tidak didukung: ${name}` };
         }
-      } catch {
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "";
+        if (msg.includes("belum didukung")) return { attachments: [], error: msg };
         return { attachments: [], error: `Gagal membaca isi file ${name}. Pastikan file tidak rusak.` };
       }
 
@@ -168,9 +250,8 @@ export async function parseIncomingAttachments(input: unknown): Promise<{ attach
       continue;
     }
 
-    return { attachments: [], error: `Format file tidak didukung: ${name}. Gunakan gambar, PDF, DOCX, TXT, atau CSV.` };
+    return { attachments: [], error: `Format file tidak didukung: ${name}. Gunakan gambar, PDF, DOCX, XLSX/XLS, PPTX, TXT, CSV, MD, atau JSON.` };
   }
 
   return { attachments };
 }
-

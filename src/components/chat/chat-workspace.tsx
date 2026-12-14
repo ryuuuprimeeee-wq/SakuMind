@@ -99,10 +99,24 @@ export function ChatWorkspace() {
 
   const MAX_ATTACHMENTS = 5;
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-  const MAX_DOC_BYTES = 6 * 1024 * 1024;
+  const MAX_DOC_BYTES = 10 * 1024 * 1024;
   const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
-  const ALLOWED_DOC_MIME = new Set(["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/csv", "application/csv", "text/markdown", "application/json"]);
-  const ALLOWED_DOC_EXT = new Set([".pdf", ".docx", ".txt", ".csv", ".md", ".json"]);
+  const ALLOWED_DOC_MIME = new Set([
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.ms-powerpoint",
+    "text/plain",
+    "text/csv",
+    "application/csv",
+    "text/markdown",
+    "text/x-markdown",
+    "application/json",
+  ]);
+  const ALLOWED_DOC_EXT = new Set([".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".txt", ".csv", ".md", ".json"]);
 
   async function loadRemoteConversations() {
     try {
@@ -292,13 +306,16 @@ export function ChatWorkspace() {
     const isDoc = ALLOWED_DOC_MIME.has(mimeType) || ALLOWED_DOC_EXT.has(ext);
 
     if (!isImage && !isDoc) {
-      throw new Error("Format file tidak didukung. Gunakan gambar, PDF, DOCX, TXT, atau CSV.");
+      throw new Error("Format file tidak didukung. Gunakan gambar, PDF, DOCX, XLSX/XLS, PPTX, TXT, CSV, MD, atau JSON.");
+    }
+    if (ext === ".doc" || ext === ".ppt") {
+      throw new Error(`Format ${ext} (format lama) belum didukung untuk ekstraksi otomatis. Simpan sebagai ${ext === ".doc" ? ".docx/PDF" : ".pptx/PDF"} lalu unggah ulang.`);
     }
     if (isImage && file.size > MAX_IMAGE_BYTES) {
       throw new Error(`Ukuran ${file.name} terlalu besar (maks 4MB).`);
     }
     if (isDoc && file.size > MAX_DOC_BYTES) {
-      throw new Error(`Ukuran ${file.name} terlalu besar (maks 6MB).`);
+      throw new Error(`Ukuran ${file.name} terlalu besar (maks 10MB).`);
     }
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -318,7 +335,7 @@ export function ChatWorkspace() {
     if (list.length === 0) return;
     const remaining = MAX_ATTACHMENTS - pendingAttachments.length;
     if (remaining <= 0) {
-      setError(`Maksimal ${MAX_ATTACHMENTS} gambar per pesan.`);
+      setError(`Maksimal ${MAX_ATTACHMENTS} lampiran per pesan.`);
       return;
     }
     try {
@@ -915,7 +932,10 @@ export function ChatWorkspace() {
                           <img src={att.dataUrl} alt={att.name} className="h-16 w-16 rounded-lg border border-white/[0.1] object-cover" />
                         ) : (
                           <div className="flex h-16 min-w-[120px] max-w-[180px] items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 pr-6">
-                            <span className="truncate text-[10px] text-muted">{att.name}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-[10px] text-muted">{att.name}</span>
+                              <span className="mt-0.5 block text-[8px] uppercase tracking-wide text-faint">{att.name.split(".").pop() || "file"} • siap</span>
+                            </span>
                           </div>
                         )}
                         <button
@@ -950,7 +970,7 @@ export function ChatWorkspace() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,.pdf,.docx,.txt,.csv,.md,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/csv"
+                  accept="image/png,image/jpeg,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.json,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,text/markdown,application/json"
                   multiple
                   className="hidden"
                   onChange={(e) => { if (e.target.files) void addFiles(e.target.files); }}
