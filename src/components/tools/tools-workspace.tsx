@@ -50,6 +50,8 @@ import { cn } from "@/lib/utils";
 
 type Role = "user" | "assistant";
 type ChatMessage = { id: string; role: Role; content: string; attachments?: ChatAttachment[] };
+const nowMs = () => Date.now();
+
 type ChatStatus = "idle" | "waiting" | "streaming";
 
 const modeIcons: Record<ToolModeId, typeof Sparkles> = {
@@ -211,22 +213,22 @@ export function ToolsWorkspace() {
     const existing = conversationIdRef.current ?? conversationId;
     if (existing) return existing;
     try {
-      const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: titleSeed.slice(0, 80) || "Percakapan baru", kind: "tool", tool_id: mode }) });
+      const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: titleSeed.slice(0, 80) || "Percakapan baru", kind: "tool", tool_id: mode }), signal: AbortSignal.timeout(10000) });
       const payload = await res.json().catch(() => null) as { conversation?: { id: string }; error?: { message?: string } } | null;
       const id = payload?.conversation?.id;
-      if (res.ok && id) { conversationIdRef.current = id; setConversationId(id); window.history.replaceState(null, "", `/tools?c=${id}`); return id; }
-      console.error("[history] create conversation failed", res.status, payload?.error?.message);
-    } catch (e) { console.error("[history] create conversation error", e); }
+      if (res.ok && id) { conversationIdRef.current = id; setConversationId(id); window.history.replaceState(null, "", `/tools?c=${id}`); console.info("[tools-chat] conversation created", { id, mode }); return id; }
+      console.error("[history] create conversation failed", { status: res.status, message: payload?.error?.message, mode });
+    } catch (e) { console.error("[history] create conversation error", { mode, error: e instanceof Error ? e.message : String(e) }); }
     return null;
   }
   async function persistMessage(convId: string, role: "user"|"assistant", content: string, metadata?: Record<string, unknown>) {
     try {
-      const res = await fetch(`/api/conversations/${convId}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, content, metadata }) });
+      const res = await fetch(`/api/conversations/${convId}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, content, metadata }), signal: AbortSignal.timeout(10000) });
       if (!res.ok) {
         const payload = await res.json().catch(() => null) as { error?: { message?: string } } | null;
-        console.error("[history] save message failed", res.status, payload?.error?.message);
+        console.error("[history] save message failed", { status: res.status, message: payload?.error?.message, role });
       }
-    } catch (e) { console.error("[history] save message error", e); }
+    } catch (e) { console.error("[history] save message error", { role, error: e instanceof Error ? e.message : String(e) }); }
   }
 
   async function run(history: ChatMessage[], assistantId: string, attachments?: ChatAttachment[], persist?: { convId: string | null; model: string }) {
@@ -238,6 +240,8 @@ export function ToolsWorkspace() {
     setStatus("waiting");
 
     let finalText = "";
+    const startedAt = nowMs();
+    console.info("[tools-chat] send start", { mode, conversationId: persist?.convId ?? null, history: history.length, attachments: attachments?.length ?? 0 });
     try {
       await streamChat({
         messages: history.map(({ role: msgRole, content }) => ({ role: msgRole, content })),
@@ -246,6 +250,7 @@ export function ToolsWorkspace() {
         attachments: attachments?.map((a) => ({ dataUrl: a.dataUrl, mimeType: a.mimeType, name: a.name })),
         signal: controller.signal,
         onDelta: (text) => {
+          if (finalText.length === 0) console.info("[tools-chat] first delta", { mode, ms: nowMs() - startedAt });
           finalText += text;
           setStatus((current) => (current === "waiting" ? "streaming" : current));
           appendDelta(assistantId, text);
@@ -254,22 +259,24 @@ export function ToolsWorkspace() {
           setBalance(next.balance);
         },
       });
+      console.info("[tools-chat] send done", { mode, ms: nowMs() - startedAt, chars: finalText.length });
       void refreshCredits();
       if (persist?.convId && finalText.trim()) await persistMessage(persist.convId, "assistant", finalText, { model: "saku-ai-tools", toolId: mode });
       setStatus("idle");
     } catch (caught) {
       if (controller.signal.aborted) {
+        console.info("[tools-chat] send aborted", { mode, ms: nowMs() - startedAt, chars: finalText.length });
         if (persist?.convId && finalText.trim()) {
           await persistMessage(persist.convId, "assistant", finalText, { model: "saku-ai-tools", toolId: mode, stopped: true });
         }
         setStatus("idle");
         return;
       }
-      setError(
-        caught instanceof ChatRequestError
-          ? caught.message
-          : "Terjadi kesalahan saat menghubungi AI. Coba lagi.",
-      );
+      const message = caught instanceof ChatRequestError
+        ? caught.message
+        : "Terjadi kesalahan saat menghubungi AI. Coba lagi.";
+      console.error("[tools-chat] send failed", { mode, ms: nowMs() - startedAt, code: caught instanceof ChatRequestError ? caught.code : "unknown", message });
+      setError(message);
       void refreshCredits();
       setStatus("idle");
       removeEmptyAssistant(assistantId);
@@ -297,10 +304,24 @@ export function ToolsWorkspace() {
     setMessages([...history, { id: assistantId, role: "assistant", content: "" }]);
     setInput("");
     setPendingAttachments([]);
+    setStatus("waiting");
+    setError(null);
+    pendingAssistantIdRef.current = assistantId;
     void (async () => {
-      const convId = await ensureConversationId(value || attachments?.[0]?.name || "Percakapan Tool");
-      if (convId) await persistMessage(convId, "user", userMessage.content, { toolId: mode, attachments: attachments?.map((a)=>({name:a.name,mimeType:a.mimeType,kind:a.mimeType.startsWith("image/")?"image":"document"})) });
-      await run(history, assistantId, attachments, { convId, model: mode });
+      try {
+        const convId = await ensureConversationId(value || attachments?.[0]?.name || "Percakapan Tool");
+        if (pendingAssistantIdRef.current !== assistantId) return;
+        if (convId) {
+          void persistMessage(convId, "user", userMessage.content, { toolId: mode, attachments: attachments?.map((a)=>({name:a.name,mimeType:a.mimeType,kind:a.mimeType.startsWith("image/")?"image":"document"})) });
+        }
+        await run(history, assistantId, attachments, { convId, model: mode });
+      } catch (caught) {
+        if (pendingAssistantIdRef.current !== assistantId) return;
+        setError(caught instanceof Error ? caught.message : "Terjadi kesalahan. Coba lagi.");
+        setStatus("idle");
+        removeEmptyAssistant(assistantId);
+        pendingAssistantIdRef.current = null;
+      }
     })();
   }
 

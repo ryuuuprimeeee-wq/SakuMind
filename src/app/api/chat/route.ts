@@ -78,6 +78,30 @@ function jsonError(status: number, code: string, message: string) {
   return Response.json({ error: { code, message } }, { status });
 }
 
+function looksLikeHtml(value: string) {
+  const trimmed = value.trimStart().toLowerCase();
+  return trimmed.startsWith("<!doctype html") || trimmed.startsWith("<html") || trimmed.startsWith("<head") || trimmed.startsWith("<body");
+}
+
+function sanitizeProviderText(value: string, max = 240) {
+  const compact = value.replace(/\s+/g, " ").trim();
+  if (!compact) return "";
+  if (looksLikeHtml(compact) || compact.includes("<!doctype html") || compact.includes("<html")) {
+    return "Provider mengembalikan halaman HTML (bukan respons API).";
+  }
+  return compact.length > max ? `${compact.slice(0, max)}...` : compact;
+}
+
+function isRedirectedToUnexpectedHost(responseUrl: string, baseUrl: string) {
+  try {
+    const resHost = new URL(responseUrl).host;
+    const baseHost = new URL(baseUrl).host;
+    return resHost !== baseHost;
+  } catch {
+    return false;
+  }
+}
+
 function readConfig(): AiConfig {
   const baseUrl = (process.env.NINEROUTER_API_URL ?? "http://localhost:20128/v1").replace(/\/+$/, "");
   const envModel = process.env.NINEROUTER_MODEL?.trim() || null;
@@ -174,7 +198,8 @@ function extractChunkError(chunk: Record<string, unknown>): string | null {
   const rec = err as Record<string, unknown>;
   const msg = typeof rec.message === "string" ? rec.message : null;
   const code = typeof rec.code === "string" ? rec.code : null;
-  return msg || code || "provider_error";
+  const raw = msg || code || "provider_error";
+  return sanitizeProviderText(raw);
 }
 
 function buildMessages(systemPrompt: string, history: Array<{ role: "user" | "assistant"; content: string }>, attachments: ParsedAttachment[]) {
@@ -313,7 +338,18 @@ function streamResponse(args: {
             buffer = buffer.slice(newlineIndex + 1);
             newlineIndex = buffer.indexOf("\n");
 
-            if (!line.startsWith("data:")) continue;
+            if (!line.startsWith("data:")) {
+              const t = line.trimStart().toLowerCase();
+              if (t.startsWith("<!doctype html") || t.startsWith("<html") || t.startsWith("<head") || t.startsWith("<body")) {
+                providerError = "Provider mengembalikan halaman HTML (bukan respons API).";
+                cancelReason = "bad_response";
+                void reader.cancel("bad_response").catch(() => {});
+                buffer = "";
+                newlineIndex = -1;
+                break;
+              }
+              continue;
+            }
             const payload = line.slice(5).trim();
             if (!payload) continue;
             if (payload === "[DONE]") { buffer = ""; newlineIndex = -1; break; }
@@ -365,16 +401,23 @@ function streamResponse(args: {
             send("done", { model: upstreamModel, chars: receivedChars, usage, finishReason });
             logAiEvent("stream_recovered_non_stream", { model: upstreamModel, chars: receivedChars, finishReason });
           } else {
-            const failureReason = cancelReason === "idle_timeout" || cancelReason === "total_timeout" ? "timeout" : "empty_response";
+            const failureReason =
+              cancelReason === "idle_timeout" || cancelReason === "total_timeout"
+                ? "timeout"
+                : cancelReason === "bad_response"
+                  ? "provider_bad_response"
+                  : "empty_response";
             await settleFailure(failureReason);
             const lengthHint = finishReason === "length" ? " (respons terpotong/budget token habis)" : "";
             const message = providerError
-              ? `Model AI (${upstreamModel}) mengembalikan error: ${providerError}`
+              ? (cancelReason === "bad_response"
+                  ? `Provider AI mengembalikan respons tidak valid (${upstreamModel}). ${providerError}`
+                  : `Model AI (${upstreamModel}) mengembalikan error: ${providerError}`)
               : cancelReason === "idle_timeout" || cancelReason === "total_timeout"
                 ? `AI (${upstreamModel}) tidak mengirim jawaban tepat waktu. Coba lagi.`
                 : `AI (${upstreamModel}) tidak menghasilkan jawaban${lengthHint}. Coba lagi atau pilih model lain.`;
             logAiEvent("empty_response_detail", { model: upstreamModel, finishReason, hadUsage: Boolean(usage), sawReasoning, providerError: Boolean(providerError), cancelReason });
-            send("error", { code: failureReason === "timeout" ? "timeout" : "empty_response", message });
+            send("error", { code: failureReason === "timeout" ? "timeout" : failureReason === "provider_bad_response" ? "provider_bad_response" : "empty_response", message });
           }
         } else {
           await settleSuccess();
@@ -547,14 +590,42 @@ export async function POST(request: Request) {
     request.signal.removeEventListener("abort", onClientAbort);
 
     const contentType = upstream.headers.get("content-type") ?? "";
+    const finalUrl = upstream.url || "";
+    const redirectedHost = finalUrl ? isRedirectedToUnexpectedHost(finalUrl, config.baseUrl) : false;
+
     if (!upstream.ok) {
       const errorBody = await upstream.text().catch(() => "");
-      lastError = { status: upstream.status || 502, ...mapUpstreamError(upstream.status, errorBody) };
-      logAiEvent("upstream_http_error", { model, status: upstream.status, code: lastError.code, hasImages, durationMs: Date.now() - requestStartedAt });
+      const safeBody = sanitizeProviderText(errorBody);
+      const mapped = mapUpstreamError(upstream.status, errorBody);
+      const detail = safeBody && !looksLikeHtml(errorBody) ? safeBody : "";
+      lastError = {
+        status: upstream.status || 502,
+        code: looksLikeHtml(errorBody) ? "provider_bad_response" : mapped.code,
+        message: looksLikeHtml(errorBody)
+          ? "Provider AI mengembalikan respons HTML yang tidak valid. Periksa konfigurasi provider."
+          : (detail && [400, 404, 415, 422].includes(upstream.status))
+            ? `${mapped.message} (Detail: ${detail})`
+            : mapped.message,
+      };
+      logAiEvent("upstream_http_error", { model, status: upstream.status, code: lastError.code, hasImages, durationMs: Date.now() - requestStartedAt, contentType, finalUrl: finalUrl || null, redirectedHost, bodyPreview: safeBody || null });
       continue;
     }
 
-    logAiEvent("upstream_ok", { model, status: upstream.status, contentType, hasImages, durationMs: Date.now() - requestStartedAt });
+    if (redirectedHost || contentType.includes("text/html")) {
+      const body = await upstream.text().catch(() => "");
+      const safeBody = sanitizeProviderText(body);
+      logAiEvent("upstream_bad_content_type", { model, status: upstream.status, contentType, finalUrl: finalUrl || null, redirectedHost, hasImages, durationMs: Date.now() - requestStartedAt, bodyPreview: safeBody || null });
+      lastError = {
+        status: 502,
+        code: "provider_bad_response",
+        message: redirectedHost
+          ? "Provider AI mengarahkan ke alamat yang tidak valid. Periksa konfigurasi NINEROUTER_API_URL."
+          : "Provider AI mengembalikan HTML, bukan respons API yang valid.",
+      };
+      continue;
+    }
+
+    logAiEvent("upstream_ok", { model, status: upstream.status, contentType, hasImages, durationMs: Date.now() - requestStartedAt, finalUrl: finalUrl || null, redirectedHost });
 
     // Non-stream JSON fallback (some providers ignore stream:true)
     if (contentType.includes("application/json") && !contentType.includes("text/event-stream")) {
