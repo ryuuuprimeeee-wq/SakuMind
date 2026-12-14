@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getOrCreateCreditAccount } from "@/lib/credits/server";
 
 export type DashboardStats = {
@@ -121,6 +122,11 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   const rangeStartKey = addDaysToDateKey(todayKey, -13);
   const rangeStartUtc = jakartaDateKeyToUtcStart(rangeStartKey).toISOString();
 
+  // Use admin client for credit_transactions when available to avoid RLS/policy drift
+  // causing false-zero charts in production. User identity is still enforced by user_id filter.
+  const admin = getSupabaseAdminClient();
+  const txClient = admin ?? supabase;
+
   const [convCount, msgCount, toolConvCount, recentConvs, txs] = await Promise.all([
     supabase.from("conversations").select("id", { count: "exact", head: true }).eq("user_id", user.id),
     supabase.from("messages").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("role", "user"),
@@ -131,7 +137,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       .eq("user_id", user.id)
       .order("updated_at", { ascending: false })
       .limit(4),
-    supabase
+    txClient
       .from("credit_transactions")
       .select("type,feature,amount,status,created_at")
       .eq("user_id", user.id)
@@ -141,7 +147,9 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   ]);
 
   if (txs.error) {
-    console.error("[dashboard] credit_transactions query failed", txs.error.message, txs.error.code);
+    console.error("[dashboard] credit_transactions query failed", { message: txs.error.message, code: txs.error.code, userId: user.id.slice(0, 8), rangeStartUtc });
+  } else {
+    console.info("[dashboard] credit_transactions loaded", { count: (txs.data ?? []).length, userId: user.id.slice(0, 8), rangeStartUtc, todayKey });
   }
 
   const conversations = convCount.count ?? 0;

@@ -40,17 +40,31 @@ function asRecord(value: unknown): Record<string, unknown> | null {
  * deltas. Resolves with the upstream model name and the number of characters
  * received; throws ChatRequestError with a user-friendly message on failure.
  */
+const CLIENT_CHAT_TIMEOUT_MS = 90000;
+
 export async function streamChat({ messages, model, mode, attachments, signal, onDelta, onCredits }: StreamChatArgs) {
+  const timeoutSignal = AbortSignal.timeout(CLIENT_CHAT_TIMEOUT_MS);
+  const combinedSignal = typeof AbortSignal.any === "function"
+    ? AbortSignal.any([signal, timeoutSignal])
+    : signal;
+
   let response: Response;
   try {
     response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages, model, mode, attachments }),
-      signal,
+      signal: combinedSignal,
     });
   } catch (error) {
     if (signal.aborted) throw error;
+    if (timeoutSignal.aborted) {
+      throw new ChatRequestError(
+        "Permintaan AI terlalu lama tanpa respons. Coba lagi.",
+        "timeout",
+        504,
+      );
+    }
     throw new ChatRequestError(
       "Tidak dapat menghubungi server AI. Periksa koneksi Anda.",
       "network",
@@ -83,59 +97,67 @@ export async function streamChat({ messages, model, mode, attachments, signal, o
   let chars = 0;
   let streamError: string | null = null;
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
 
-    buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: true });
 
-    let separator = buffer.indexOf("\n\n");
-    while (separator !== -1) {
-      const rawEvent = buffer.slice(0, separator);
-      buffer = buffer.slice(separator + 2);
-      separator = buffer.indexOf("\n\n");
+      let separator = buffer.indexOf("\n\n");
+      while (separator !== -1) {
+        const rawEvent = buffer.slice(0, separator);
+        buffer = buffer.slice(separator + 2);
+        separator = buffer.indexOf("\n\n");
 
-      let event = "message";
-      const dataLines: string[] = [];
+        let event = "message";
+        const dataLines: string[] = [];
 
-      for (const line of rawEvent.split("\n")) {
-        if (line.startsWith("event:")) {
-          event = line.slice(6).trim();
-        } else if (line.startsWith("data:")) {
-          dataLines.push(line.slice(5).trim());
+        for (const line of rawEvent.split("\n")) {
+          if (line.startsWith("event:")) {
+            event = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+
+        if (dataLines.length === 0) continue;
+
+        let data: Record<string, unknown> | null;
+        try {
+          data = asRecord(JSON.parse(dataLines.join("\n")));
+        } catch {
+          continue;
+        }
+        if (!data) continue;
+
+        if (event === "delta" && typeof data.text === "string") {
+          chars += data.text.length;
+          onDelta(data.text);
+        } else if (event === "meta" && typeof data.model === "string") {
+          modelName = data.model;
+        } else if (event === "done") {
+          if (typeof data.model === "string") modelName = data.model;
+          if (typeof data.chars === "number") chars = data.chars;
+        } else if (event === "credits") {
+          const balance = typeof data.balance === "number" ? data.balance : null;
+          const charged = typeof data.charged === "number" ? data.charged : 0;
+          const refunded = typeof data.refunded === "number" ? data.refunded : 0;
+          if (balance !== null) onCredits?.({ balance, charged, refunded });
+        } else if (event === "error") {
+          streamError =
+            typeof data.message === "string"
+              ? data.message
+              : "Koneksi ke model AI terputus di tengah jawaban.";
         }
       }
-
-      if (dataLines.length === 0) continue;
-
-      let data: Record<string, unknown> | null;
-      try {
-        data = asRecord(JSON.parse(dataLines.join("\n")));
-      } catch {
-        continue;
-      }
-      if (!data) continue;
-
-      if (event === "delta" && typeof data.text === "string") {
-        chars += data.text.length;
-        onDelta(data.text);
-      } else if (event === "meta" && typeof data.model === "string") {
-        modelName = data.model;
-      } else if (event === "done") {
-        if (typeof data.model === "string") modelName = data.model;
-        if (typeof data.chars === "number") chars = data.chars;
-      } else if (event === "credits") {
-        const balance = typeof data.balance === "number" ? data.balance : null;
-        const charged = typeof data.charged === "number" ? data.charged : 0;
-        const refunded = typeof data.refunded === "number" ? data.refunded : 0;
-        if (balance !== null) onCredits?.({ balance, charged, refunded });
-      } else if (event === "error") {
-        streamError =
-          typeof data.message === "string"
-            ? data.message
-            : "Koneksi ke model AI terputus di tengah jawaban.";
-      }
     }
+  } catch (error) {
+    if (signal.aborted) throw error;
+    if (timeoutSignal.aborted) {
+      throw new ChatRequestError("Permintaan AI terlalu lama tanpa respons. Coba lagi.", "timeout", 504);
+    }
+    throw error;
   }
 
   if (streamError) {

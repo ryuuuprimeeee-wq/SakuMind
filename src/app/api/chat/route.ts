@@ -292,12 +292,15 @@ function streamResponse(args: {
       send("meta", { model: requestedModel });
 
       let idleTimer: ReturnType<typeof setTimeout> | null = null;
+      let totalTimer: ReturnType<typeof setTimeout> | null = null;
+      let cancelReason: string | null = null;
       const resetIdle = () => {
         if (idleTimer) clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => { void reader.cancel("idle_timeout").catch(() => {}); }, UPSTREAM_STREAM_IDLE_MS);
+        idleTimer = setTimeout(() => { cancelReason = "idle_timeout"; void reader.cancel("idle_timeout").catch(() => {}); }, UPSTREAM_STREAM_IDLE_MS);
       };
       try {
         resetIdle();
+        totalTimer = setTimeout(() => { cancelReason = "total_timeout"; void reader.cancel("total_timeout").catch(() => {}); }, 55000);
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
@@ -362,13 +365,16 @@ function streamResponse(args: {
             send("done", { model: upstreamModel, chars: receivedChars, usage, finishReason });
             logAiEvent("stream_recovered_non_stream", { model: upstreamModel, chars: receivedChars, finishReason });
           } else {
-            await settleFailure("empty_response");
+            const failureReason = cancelReason === "idle_timeout" || cancelReason === "total_timeout" ? "timeout" : "empty_response";
+            await settleFailure(failureReason);
             const lengthHint = finishReason === "length" ? " (respons terpotong/budget token habis)" : "";
             const message = providerError
               ? `Model AI (${upstreamModel}) mengembalikan error: ${providerError}`
-              : `AI (${upstreamModel}) tidak menghasilkan jawaban${lengthHint}. Coba lagi atau pilih model lain.`;
-            logAiEvent("empty_response_detail", { model: upstreamModel, finishReason, hadUsage: Boolean(usage), sawReasoning, providerError: Boolean(providerError) });
-            send("error", { code: "empty_response", message });
+              : cancelReason === "idle_timeout" || cancelReason === "total_timeout"
+                ? `AI (${upstreamModel}) tidak mengirim jawaban tepat waktu. Coba lagi.`
+                : `AI (${upstreamModel}) tidak menghasilkan jawaban${lengthHint}. Coba lagi atau pilih model lain.`;
+            logAiEvent("empty_response_detail", { model: upstreamModel, finishReason, hadUsage: Boolean(usage), sawReasoning, providerError: Boolean(providerError), cancelReason });
+            send("error", { code: failureReason === "timeout" ? "timeout" : "empty_response", message });
           }
         } else {
           await settleSuccess();
@@ -384,6 +390,7 @@ function streamResponse(args: {
         }
       } finally {
         if (idleTimer) clearTimeout(idleTimer);
+        if (totalTimer) clearTimeout(totalTimer);
         if (!settled) await settleFailure("aborted");
         try { controller.close(); } catch { /* closed */ }
         try { reader.releaseLock(); } catch { /* ignore */ }
@@ -426,6 +433,15 @@ export async function POST(request: Request) {
   if (history.length === 0 && attachments.length > 0) {
     history.push({ role: "user", content: attachments.some((a) => a.kind === "image") ? "Tolong analisis gambar ini." : "Tolong analisis dokumen ini." });
   }
+
+  logAiEvent("request_received", {
+    userId: user.id.slice(0, 8),
+    historyCount: history.length,
+    attachments: attachments.length,
+    hasImages: attachments.some((a) => a.kind === "image"),
+    hasDocs: attachments.some((a) => a.kind === "document"),
+    model: typeof record.model === "string" ? record.model : null,
+  });
 
   const config = readConfig();
   if (!config.apiKey) {

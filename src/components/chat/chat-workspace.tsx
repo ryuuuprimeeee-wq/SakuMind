@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 const GREETING =
   "Halo. Saya SakuMind, asisten AI Anda. Saya bisa membantu menulis, belajar, dan menyelesaikan tugas sehari-hari. Mau mulai dari apa?";
 const DEFAULT_TITLE = "Percakapan baru";
+const nowMs = () => Date.now();
 
 type Conversation = {
   id: string;
@@ -227,6 +228,8 @@ export function ChatWorkspace() {
     setError(null);
     setStatus("waiting");
     let finalText = "";
+    const startedAt = nowMs();
+    console.info("[chat] send start", { conversationId: persist?.convId ?? null, model, history: history.length, attachments: attachments?.length ?? 0 });
 
     try {
       await streamChat({
@@ -235,6 +238,9 @@ export function ChatWorkspace() {
         attachments: attachments?.map((a) => ({ dataUrl: a.dataUrl, mimeType: a.mimeType, name: a.name })),
         signal: controller.signal,
         onDelta: (text) => {
+          if (finalText.length === 0) {
+            console.info("[chat] first delta", { ms: nowMs() - startedAt });
+          }
           finalText += text;
           setStatus((current) => (current === "waiting" ? "streaming" : current));
           appendDelta(localConversationId, assistantId, text);
@@ -243,6 +249,7 @@ export function ChatWorkspace() {
           setBalance(next.balance);
         },
       });
+      console.info("[chat] send done", { ms: nowMs() - startedAt, chars: finalText.length });
       void refreshCredits();
       setStatus("idle");
       if (persist?.convId && finalText.trim()) {
@@ -251,6 +258,7 @@ export function ChatWorkspace() {
       }
     } catch (caught) {
       if (controller.signal.aborted) {
+        console.info("[chat] send aborted", { ms: nowMs() - startedAt, chars: finalText.length });
         if (persist?.convId && finalText.trim()) {
           await persistMessage(persist.convId, "assistant", finalText, { model, stopped: true });
           void loadRemoteConversations();
@@ -258,11 +266,11 @@ export function ChatWorkspace() {
         setStatus("idle");
         return;
       }
-      setError(
-        caught instanceof ChatRequestError
-          ? caught.message
-          : "Terjadi kesalahan saat menghubungi AI. Coba lagi.",
-      );
+      const message = caught instanceof ChatRequestError
+        ? caught.message
+        : "Terjadi kesalahan saat menghubungi AI. Coba lagi.";
+      console.error("[chat] send failed", { ms: nowMs() - startedAt, code: caught instanceof ChatRequestError ? caught.code : "unknown", message });
+      setError(message);
       void refreshCredits();
       setStatus("idle");
       removeEmptyAssistant(localConversationId, assistantId);
@@ -332,11 +340,13 @@ export function ChatWorkspace() {
   async function ensureConversationId(titleSeed: string) {
     const existing = conversationIdRef.current ?? conversationId;
     if (existing) return existing;
+    const startedAt = nowMs();
     try {
       const res = await fetch("/api/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: titleSeed.slice(0, 80) || "Percakapan baru", kind: "chat", model }),
+        signal: AbortSignal.timeout(10000),
       });
       const payload = await res.json().catch(() => null) as { conversation?: { id: string }; error?: { message?: string } } | null;
       const id = payload?.conversation?.id;
@@ -345,11 +355,12 @@ export function ChatWorkspace() {
         setConversationId(id);
         window.history.replaceState(null, "", `/chat?c=${id}`);
         void loadRemoteConversations();
+        console.info("[chat] conversation created", { id, ms: nowMs() - startedAt });
         return id;
       }
-      console.error("[history] create conversation failed", res.status, payload?.error?.message);
+      console.error("[history] create conversation failed", { status: res.status, message: payload?.error?.message, ms: nowMs() - startedAt });
     } catch (e) {
-      console.error("[history] create conversation error", e);
+      console.error("[history] create conversation error", { error: e instanceof Error ? e.message : String(e), ms: nowMs() - startedAt });
     }
     return null;
   }
@@ -360,13 +371,14 @@ export function ChatWorkspace() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role, content, metadata }),
+        signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {
         const payload = await res.json().catch(() => null) as { error?: { message?: string } } | null;
-        console.error("[history] save message failed", res.status, payload?.error?.message);
+        console.error("[history] save message failed", { status: res.status, message: payload?.error?.message, role });
       }
     } catch (e) {
-      console.error("[history] save message error", e);
+      console.error("[history] save message error", { role, error: e instanceof Error ? e.message : String(e) });
     }
   }
 
