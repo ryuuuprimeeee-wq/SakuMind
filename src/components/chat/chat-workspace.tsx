@@ -505,14 +505,26 @@ export function ChatWorkspace() {
     );
     setInput("");
     setPendingAttachments([]);
+    setStatus("waiting");
+    setError(null);
+    pendingRef.current = { conversationId: localId, assistantId };
     void (async () => {
-      const convId = await ensureConversationId(nextTitle);
-      if (convId) {
-        await persistMessage(convId, "user", userMessage.content, {
-          attachments: attachments?.map((a) => ({ name: a.name, mimeType: a.mimeType, kind: a.mimeType.startsWith("image/") ? "image" : "document" })),
-        });
+      try {
+        const convId = await ensureConversationId(nextTitle);
+        if (!pendingRef.current || pendingRef.current.assistantId !== assistantId) return;
+        if (convId) {
+          void persistMessage(convId, "user", userMessage.content, {
+            attachments: attachments?.map((a) => ({ name: a.name, mimeType: a.mimeType, kind: a.mimeType.startsWith("image/") ? "image" : "document" })),
+          });
+        }
+        await run(localId, history, assistantId, attachments, { convId, userText: userMessage.content, attachments });
+      } catch (caught) {
+        if (pendingRef.current?.assistantId !== assistantId) return;
+        setError(caught instanceof Error ? caught.message : "Terjadi kesalahan. Coba lagi.");
+        setStatus("idle");
+        removeEmptyAssistant(localId, assistantId);
+        pendingRef.current = null;
       }
-      await run(localId, history, assistantId, attachments, { convId, userText: userMessage.content, attachments });
     })();
   }
 
@@ -539,7 +551,7 @@ export function ChatWorkspace() {
       ...conversation,
       messages: [...history, { id: assistantId, role: "assistant", content: "" }],
     }));
-    void run(active.id, history, assistantId, undefined, { convId: conversationId, userText: history[lastUserIndex].content });
+    void run(active.id, history, assistantId, undefined, { convId: conversationIdRef.current ?? conversationId, userText: history[lastUserIndex].content });
   }
 
   function startNewChat() {

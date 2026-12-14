@@ -58,6 +58,11 @@ function dayLabelFromKey(dateKey: string) {
   return new Intl.DateTimeFormat("id-ID", { weekday: "short", timeZone: "UTC" }).format(date).replace(".", "");
 }
 
+function jakartaDateKeyToUtcStart(dateKey: string) {
+  // Jakarta is UTC+7 with no DST. Start of local day in UTC is local midnight minus 7 hours.
+  return new Date(`${dateKey}T00:00:00+07:00`);
+}
+
 function pct(part: number, total: number) {
   if (total <= 0) return 0;
   return Math.round((part / total) * 100);
@@ -111,6 +116,11 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     }
   }
 
+  const now = new Date();
+  const todayKey = dateKeyJakarta(now);
+  const rangeStartKey = addDaysToDateKey(todayKey, -13);
+  const rangeStartUtc = jakartaDateKeyToUtcStart(rangeStartKey).toISOString();
+
   const [convCount, msgCount, toolConvCount, recentConvs, txs] = await Promise.all([
     supabase.from("conversations").select("id", { count: "exact", head: true }).eq("user_id", user.id),
     supabase.from("messages").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("role", "user"),
@@ -125,10 +135,14 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       .from("credit_transactions")
       .select("type,feature,amount,status,created_at")
       .eq("user_id", user.id)
-      .gte("created_at", new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString())
+      .gte("created_at", rangeStartUtc)
       .order("created_at", { ascending: true })
-      .limit(1000),
+      .limit(2000),
   ]);
+
+  if (txs.error) {
+    console.error("[dashboard] credit_transactions query failed", txs.error.message, txs.error.code);
+  }
 
   const conversations = convCount.count ?? 0;
   const userMessages = msgCount.count ?? 0;
@@ -144,8 +158,6 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   // Weekly usage (last 7 days including today) based on credit usage txs (chat/image/tool usage).
   // Include 'pending' too because reserve deducts balance immediately; stale pending (timeout-killed)
   // still represents attempted usage and keeps dashboard consistent with credit balance.
-  const now = new Date();
-  const todayKey = dateKeyJakarta(now);
   const days: Array<{ label: string; dateKey: string; credits: number }> = [];
   for (let i = 6; i >= 0; i--) {
     const key = addDaysToDateKey(todayKey, -i);
