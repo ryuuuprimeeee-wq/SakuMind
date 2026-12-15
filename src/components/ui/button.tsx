@@ -2,29 +2,29 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 export const buttonVariants = cva(
-  "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-all duration-200 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 active:scale-[0.985]",
+  "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         primary:
-          "bg-linear-to-b from-violet-500 to-violet-700 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset,0_8px_24px_-10px_rgba(139,92,246,0.8)] hover:from-violet-400 hover:to-violet-600",
+          "bg-accent text-white hover:bg-accent-ink",
         secondary:
-          "border border-white/10 bg-white/[0.055] text-ink shadow-[0_1px_0_0_rgba(255,255,255,0.06)_inset] hover:border-white/15 hover:bg-white/[0.09]",
+          "border border-line-strong bg-surface text-ink hover:bg-surface-2",
         outline:
-          "border border-white/12 bg-transparent text-ink hover:border-white/20 hover:bg-white/[0.05]",
-        ghost: "text-muted hover:bg-white/[0.06] hover:text-ink",
-        soft: "border border-violet/25 bg-violet/12 text-violet-soft hover:border-violet/35 hover:bg-violet/18",
+          "border border-line-strong bg-transparent text-ink hover:bg-surface-2",
+        ghost: "text-muted hover:bg-surface-2 hover:text-ink",
+        soft: "border border-[#b9dbd7] bg-[#edf7f6] text-accent hover:bg-[#e3f1ef]",
         destructive:
-          "border border-red-500/20 bg-red-500/10 text-red-300 hover:bg-red-500/15",
-        link: "h-auto rounded-none p-0 text-violet-soft underline-offset-4 hover:underline",
+          "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100",
+        link: "h-auto rounded-none p-0 text-accent underline-offset-4 hover:underline",
       },
       size: {
         sm: "h-9 px-3.5 text-[13px]",
         md: "h-10 px-4",
-        lg: "h-12 rounded-[14px] px-6 text-[15px]",
+        lg: "h-11 px-5 text-[15px]",
         icon: "size-10",
-        "icon-sm": "size-9 rounded-[10px]",
-        "icon-lg": "size-12 rounded-[14px]",
+        "icon-sm": "size-9",
+        "icon-lg": "size-11",
       },
     },
     defaultVariants: {

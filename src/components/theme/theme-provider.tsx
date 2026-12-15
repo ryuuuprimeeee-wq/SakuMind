@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 type ThemeMode = "dark" | "light" | "system";
-type Accent = "violet" | "blue" | "cyan" | "emerald" | "rose";
+type Accent = "teal" | "violet" | "blue" | "cyan" | "emerald" | "rose";
 
 type ThemeContextValue = {
   theme: ThemeMode;
@@ -17,6 +17,8 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const THEME_KEY = "sakumind-theme";
 const ACCENT_KEY = "sakumind-accent";
+
+const ACCENTS: Accent[] = ["teal", "violet", "blue", "cyan", "emerald", "rose"];
 
 function resolveTheme(theme: ThemeMode): "dark" | "light" {
   if (theme === "system") {
@@ -37,19 +39,17 @@ function applyTheme(theme: ThemeMode, accent: Accent) {
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>(() => {
-    if (typeof window === "undefined") return "dark";
+    if (typeof window === "undefined") return "light";
     const stored = window.localStorage.getItem(THEME_KEY);
-    return stored === "light" || stored === "system" || stored === "dark" ? stored : "dark";
+    return stored === "light" || stored === "system" || stored === "dark" ? stored : "light";
   });
   const [accent, setAccentState] = useState<Accent>(() => {
-    if (typeof window === "undefined") return "violet";
-    const stored = window.localStorage.getItem(ACCENT_KEY);
-    return stored === "blue" || stored === "cyan" || stored === "emerald" || stored === "rose" || stored === "violet"
-      ? stored
-      : "violet";
+    if (typeof window === "undefined") return "teal";
+    const stored = window.localStorage.getItem(ACCENT_KEY) as Accent | null;
+    return stored && ACCENTS.includes(stored) ? stored : "teal";
   });
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
+    if (typeof window === "undefined") return false;
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
 

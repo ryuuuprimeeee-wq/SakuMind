@@ -41,9 +41,9 @@ export const appNav: AppNavItem[] = [
 ];
 
 export const landingNav = [
-  { label: "Fitur", href: "#features" },
-  { label: "Alat AI", href: "#tools" },
-  { label: "Harga", href: "#pricing" },
+  { label: "Fitur", href: "#fitur" },
+  { label: "Alat", href: "#alat" },
+  { label: "Harga", href: "#harga" },
   { label: "FAQ", href: "#faq" },
 ];
 

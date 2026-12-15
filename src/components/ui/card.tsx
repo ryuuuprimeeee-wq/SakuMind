@@ -4,7 +4,7 @@ export function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "glass-panel rounded-2xl text-ink",
+        "rounded-lg border border-line bg-surface text-ink",
         className,
       )}
       {...props}
@@ -36,7 +36,7 @@ export function CardContent({ className, ...props }: React.ComponentProps<"div">
 export function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("flex items-center gap-3 border-t border-white/[0.06] p-5 sm:p-6", className)}
+      className={cn("flex items-center gap-3 border-t border-line p-5 sm:p-6", className)}
       {...props}
     />
   );

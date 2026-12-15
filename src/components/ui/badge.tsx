@@ -6,11 +6,11 @@ export const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-violet/25 bg-violet/12 text-violet-soft",
-        blue: "border-blue/25 bg-blue/12 text-blue-soft",
-        neutral: "border-white/10 bg-white/[0.05] text-muted",
-        outline: "border-white/12 bg-transparent text-muted",
-        success: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
+        default: "border-[#b9dbd7] bg-[#edf7f6] text-accent-ink",
+        blue: "border-[#c7d7f5] bg-[#eff4fd] text-[#2457b2]",
+        neutral: "border-line bg-surface-2 text-muted",
+        outline: "border-line-strong bg-transparent text-muted",
+        success: "border-emerald-200 bg-emerald-50 text-emerald-700",
       },
     },
     defaultVariants: {
@@ -25,9 +25,7 @@ type BadgeProps = React.ComponentProps<"span"> &
 export function Badge({ className, variant, dot = false, children, ...props }: BadgeProps) {
   return (
     <span className={cn(badgeVariants({ variant }), className)} {...props}>
-      {dot ? (
-        <span className="size-1.5 rounded-full bg-current shadow-[0_0_8px_currentColor]" />
-      ) : null}
+      {dot ? <span className="size-1.5 rounded-full bg-current" /> : null}
       {children}
     </span>
   );
