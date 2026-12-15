@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 const MAX_ATTACHMENTS = 5;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const MAX_DOC_BYTES = 4 * 1024 * 1024; // keep JSON/base64 payload under serverless body limits
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const ALLOWED_DOC_MIME = new Set([
   "application/pdf",
@@ -39,7 +39,7 @@ async function readFileAsAttachment(file: File): Promise<ChatAttachment> {
   if (!isImage && !isDoc) throw new Error("Format file tidak didukung. Gunakan gambar, PDF, DOCX, XLSX/XLS, PPTX, TXT, CSV, MD, atau JSON.");
   if (ext === ".doc" || ext === ".ppt") throw new Error(`Format ${ext} (format lama) belum didukung untuk ekstraksi otomatis. Simpan sebagai ${ext === ".doc" ? ".docx/PDF" : ".pptx/PDF"} lalu unggah ulang.`);
   if (isImage && file.size > MAX_IMAGE_BYTES) throw new Error(`Ukuran ${file.name} terlalu besar (maks 4MB).`);
-  if (isDoc && file.size > MAX_DOC_BYTES) throw new Error(`Ukuran ${file.name} terlalu besar (maks 10MB).`);
+  if (isDoc && file.size > MAX_DOC_BYTES) throw new Error(`Ukuran ${file.name} terlalu besar (maks 4MB).`);
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));

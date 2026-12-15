@@ -35,7 +35,7 @@ const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 const DOC_EXT = new Set([".pdf", ".docx", ".doc", ".xlsx", ".xls", ".csv", ".pptx", ".ppt", ".txt", ".md", ".json"]);
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const MAX_DOC_BYTES = 4 * 1024 * 1024; // ~5.3MB as base64; keeps JSON body under common serverless limits
 const MAX_IMAGES = 5;
 const MAX_DOCS = 5;
 const MAX_EXTRACTED_CHARS = 20000;
@@ -183,6 +183,14 @@ function truncateText(text: string, maxChars: number) {
   return normalized.slice(0, maxChars) + "\n\n[Dokumen dipotong karena terlalu panjang]";
 }
 
+function hasMeaningfulText(text: string) {
+  const withoutPageMarkers = text
+    .replace(/--\s*\d+\s+of\s+\d+\s*--/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return withoutPageMarkers.length >= 20;
+}
+
 function unsupportedLegacyMessage(ext: string, name: string) {
   if (ext === ".doc") return `Format .doc (Word lama) belum didukung untuk ekstraksi otomatis: ${name}. Simpan sebagai .docx atau PDF lalu unggah ulang.`;
   if (ext === ".ppt") return `Format .ppt (PowerPoint lama) belum didukung untuk ekstraksi otomatis: ${name}. Simpan sebagai .pptx atau PDF lalu unggah ulang.`;
@@ -248,7 +256,7 @@ export async function parseIncomingAttachments(input: unknown): Promise<{ attach
       if (ext === ".doc" || ext === ".ppt") {
         return { attachments: [], error: unsupportedLegacyMessage(ext, name) };
       }
-      if (bytes > MAX_DOC_BYTES) return { attachments: [], error: `Ukuran dokumen terlalu besar (maks 10MB): ${name}` };
+      if (bytes > MAX_DOC_BYTES) return { attachments: [], error: `Ukuran dokumen terlalu besar (maks 4MB): ${name}` };
       docCount++;
       if (docCount > MAX_DOCS) return { attachments: [], error: `Maksimal ${MAX_DOCS} dokumen per pesan.` };
 
@@ -271,9 +279,9 @@ export async function parseIncomingAttachments(input: unknown): Promise<{ attach
         return { attachments: [], error: sanitizeExtractionError(name, ext, e) };
       }
 
-      if (!text.trim()) {
+      if (!text.trim() || (ext === ".pdf" && !hasMeaningfulText(text))) {
         if (ext === ".pdf") {
-          return { attachments: [], error: `Tidak ada teks yang bisa dibaca dari PDF ${name}. Jika ini scan/gambar, gunakan PDF dengan teks selectable atau unggah gambarnya.` };
+          return { attachments: [], error: `PDF "${name}" tidak berisi teks yang bisa dibaca (kemungkinan hasil scan/gambar). Gunakan PDF dengan teks yang bisa diseleksi, atau unggah halamannya sebagai gambar.` };
         }
         return { attachments: [], error: `Tidak ada teks yang bisa dibaca dari ${name}.` };
       }

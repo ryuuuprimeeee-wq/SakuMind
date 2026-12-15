@@ -99,7 +99,7 @@ export function ChatWorkspace() {
 
   const MAX_ATTACHMENTS = 5;
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-  const MAX_DOC_BYTES = 10 * 1024 * 1024;
+  const MAX_DOC_BYTES = 4 * 1024 * 1024; // ~5.3MB as base64; keeps JSON body under common serverless limits
   const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
   const ALLOWED_DOC_MIME = new Set([
     "application/pdf",
@@ -315,7 +315,7 @@ export function ChatWorkspace() {
       throw new Error(`Ukuran ${file.name} terlalu besar (maks 4MB).`);
     }
     if (isDoc && file.size > MAX_DOC_BYTES) {
-      throw new Error(`Ukuran ${file.name} terlalu besar (maks 10MB).`);
+      throw new Error(`Ukuran ${file.name} terlalu besar (maks 4MB).`);
     }
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
