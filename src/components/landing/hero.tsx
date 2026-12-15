@@ -1,85 +1,76 @@
 import Link from "next/link";
-import { ArrowRight, Play, Sparkles } from "lucide-react";
-import { AppPreview } from "@/components/landing/app-preview";
+import { ArrowRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export function Hero() {
   return (
-    <section className="relative overflow-hidden pt-32 pb-16 sm:pt-40 sm:pb-24">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[820px] overflow-hidden" aria-hidden="true">
-        <div className="grid-lines absolute inset-0 opacity-80" />
-        <div className="absolute top-[-300px] left-1/2 h-[620px] w-[1100px] -translate-x-1/2 rounded-[50%] bg-violet/[0.14] blur-[130px]" />
-        <div className="absolute top-[40px] left-[62%] size-[380px] rounded-full bg-blue/[0.09] blur-[110px]" />
-        <div className="absolute inset-x-0 bottom-0 h-40 bg-linear-to-b from-transparent to-canvas" />
-      </div>
+    <section className="border-b border-line bg-canvas">
+      <div className="mx-auto grid w-full max-w-[1200px] gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16 lg:py-24">
+        <div>
+          <p className="text-sm font-medium text-accent">Untuk belajar, menulis, dan menyelesaikan tugas</p>
+          <h1 className="mt-4 max-w-[720px] text-[36px] font-semibold leading-[1.1] tracking-[-0.03em] text-ink sm:text-[48px] lg:text-[56px]">
+            Bantu menulis, memahami materi, dan menyelesaikan tugas.
+          </h1>
+          <p className="mt-6 max-w-[620px] text-base leading-7 text-muted sm:text-[17px]">
+            SakuMind AI adalah asisten berbahasa Indonesia untuk pelajar, mahasiswa, dan pekerja. Gunakan untuk merangkum materi, menulis draf, menerjemahkan, atau memeriksa kode.
+          </p>
 
-      <div className="relative mx-auto w-full max-w-[1180px] px-5 text-center sm:px-8">
-        <div className="animate-fade-up [animation-delay:40ms]">
-          <Link
-            href="/register"
-            className="group inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.035] py-1 pr-3 pl-1 text-[11.5px] font-medium text-muted shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-sm transition-colors hover:border-white/[0.18] hover:text-ink"
-          >
-            <span className="flex items-center gap-1 rounded-full border border-violet/30 bg-violet/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-violet-soft">
-              <Sparkles className="size-2.5" />
-              BARU
-            </span>
-            SakuMind AI 2.0 sudah hadir
-            <ArrowRight className="size-3 text-faint transition-transform group-hover:translate-x-0.5" />
-          </Link>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Link href="/register" className={cn(buttonVariants({ variant: "primary", size: "lg" }))}>
+              Mulai gratis
+              <ArrowRight className="size-4" />
+            </Link>
+            <Link href="#alat" className={cn(buttonVariants({ variant: "secondary", size: "lg" }))}>
+              Lihat alat AI
+            </Link>
+          </div>
+
+          <p className="mt-5 text-sm text-muted">
+            2.000 kredit gratis setiap hari <span className="text-faint">·</span> Tanpa kartu kredit
+          </p>
         </div>
 
-        <h1 className="animate-fade-up mx-auto mt-7 max-w-3xl text-balance text-[44px] leading-[0.98] font-semibold tracking-[-0.05em] text-ink [animation-delay:90ms] sm:text-[66px] lg:text-[78px]">
-          Asisten AI
-          <br />
-          <span className="text-gradient">untuk semua.</span>
-        </h1>
+        <div className="rounded-xl border border-line bg-surface shadow-sm">
+          <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+            <div className="flex gap-1.5" aria-hidden="true">
+              <span className="size-2.5 rounded-full bg-[#e6e4df]" />
+              <span className="size-2.5 rounded-full bg-[#e6e4df]" />
+              <span className="size-2.5 rounded-full bg-[#e6e4df]" />
+            </div>
+            <div className="ml-2 rounded-md bg-surface-2 px-3 py-1 text-xs text-faint">sakumind.ai/chat</div>
+          </div>
 
-        <p className="animate-fade-up mx-auto mt-6 max-w-xl text-pretty text-[15px] leading-relaxed text-muted [animation-delay:150ms] sm:text-[16.5px]">
-          Bertanya, belajar, dan menemukan solusi dalam satu tempat. Satu asisten
-          yang membantu menulis, memahami materi, dan menyelesaikan tugas harian —
-          dengan bahasa yang mudah dimengerti.
-        </p>
+          <div className="p-4 sm:p-5">
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <div className="max-w-[85%] rounded-lg rounded-tr-sm bg-surface-2 px-4 py-3 text-sm leading-6 text-ink">
+                  Tolong ringkas materi ini jadi poin-poin yang mudah dipelajari.
+                </div>
+              </div>
 
-        <div className="animate-fade-up mt-8 flex flex-col items-center justify-center gap-2.5 [animation-delay:210ms] sm:flex-row">
-          <Link
-            href="/register"
-            className={cn(buttonVariants({ size: "lg" }), "group w-full sm:w-auto")}
-          >
-            Mulai gratis
-            <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
-          </Link>
-          <Link
-            href="/login"
-            className={cn(
-              buttonVariants({ variant: "secondary", size: "lg" }),
-              "group w-full sm:w-auto",
-            )}
-          >
-            <span className="flex size-5 items-center justify-center rounded-full bg-white/[0.08]">
-              <Play className="size-2.5 fill-current" />
-            </span>
-            Masuk
-          </Link>
-        </div>
+              <div className="max-w-[92%] rounded-lg rounded-tl-sm border border-line bg-canvas px-4 py-3">
+                <p className="text-xs font-medium text-accent">SakuMind AI</p>
+                <div className="mt-2 space-y-2 text-sm leading-6 text-muted">
+                  <p>Tentu. Berikut ringkasan poin utamanya:</p>
+                  <ul className="list-disc space-y-1 pl-5">
+                    <li>Ide utama: fotosintesis mengubah energi cahaya menjadi energi kimia.</li>
+                    <li>Bahan yang dibutuhkan: air, karbon dioksida, dan cahaya.</li>
+                    <li>Hasil utama: glukosa sebagai sumber energi dan oksigen.</li>
+                  </ul>
+                  <p>Kalau mau, saya bisa ubah ini jadi kartu belajar.</p>
+                </div>
+              </div>
+            </div>
 
-        <p className="animate-fade-up mt-4 text-[11.5px] text-faint [animation-delay:250ms]">
-          2.000 kredit gratis · Tanpa kartu kredit · Bisa berhenti kapan saja
-        </p>
-
-        <div className="animate-fade-up mt-9 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 [animation-delay:300ms]">
-          {["8 alat AI siap pakai", "Chat untuk ide harian", "Riwayat yang mudah dicari"].map(
-            (item) => (
-              <span key={item} className="flex items-center gap-2 text-[11.5px] text-muted">
-                <span className="size-1 rounded-full bg-violet-soft" />
-                {item}
-              </span>
-            ),
-          )}
-        </div>
-
-        <div className="animate-fade-up [animation-delay:360ms]">
-          <AppPreview />
+            <div className="mt-5 rounded-lg border border-line bg-surface px-3 py-3">
+              <p className="text-sm text-faint">Tulis pesan atau lampirkan dokumen...</p>
+              <div className="mt-3 flex items-center justify-between">
+                <span className="text-xs text-faint">PDF, DOCX, XLSX, PPTX, gambar</span>
+                <span className="inline-flex h-8 items-center rounded-md bg-accent px-3 text-xs font-medium text-white">Kirim</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

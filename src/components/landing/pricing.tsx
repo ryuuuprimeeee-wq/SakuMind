@@ -1,55 +1,55 @@
 import Link from "next/link";
-import { ArrowRight, Check, Sparkles } from "lucide-react";
-import { SectionHeading } from "@/components/landing/section-heading";
-import { Badge } from "@/components/ui/badge";
+import { Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const plans = [
   {
     name: "Gratis",
-    description: "Untuk mencoba ide dan membangun kebiasaan memakai AI setiap hari.",
-    price: "0",
+    price: "Rp0",
     period: "selamanya",
+    description: "Untuk mencoba SakuMind AI dan kebutuhan harian ringan.",
     cta: "Mulai gratis",
+    href: "/register",
     featured: false,
+    status: null as string | null,
     features: [
       "2.000 kredit setiap 24 jam",
-      "AI Chat dengan model inti",
-      "Akses 8 alat AI",
-      "Riwayat percakapan 30 hari",
-      "Dukungan komunitas",
+      "AI Chat",
+      "Akses alat AI",
+      "Riwayat percakapan",
     ],
   },
   {
     name: "Pro",
-    description: "Untuk pengguna yang menjadikan AI bagian dari pekerjaan sehari-hari.",
-    price: "19",
+    price: "Rp79.000",
     period: "per bulan",
-    cta: "Coba gratis 14 hari",
+    description: "Untuk penggunaan rutin yang lebih sering.",
+    cta: "Lihat paket",
+    href: "/upgrade",
     featured: true,
+    status: "Segera hadir",
     features: [
-      "20.000 kredit setiap bulan",
-      "Semua 8 alat AI",
-      "Model prioritas dan respons lebih cepat",
-      "Riwayat dan ekspor tanpa batas",
-      "Nada dan instruksi khusus",
-      "Dukungan email dalam 24 jam",
+      "Kuota kredit lebih besar",
+      "Semua alat AI",
+      "Prioritas pemrosesan",
+      "Riwayat lebih panjang",
+      "Dukungan email",
     ],
   },
   {
-    name: "Studio",
-    description: "Untuk tim kecil yang ingin satu ruang kerja bersama.",
-    price: "49",
+    name: "Tim",
+    price: "Rp199.000",
     period: "per bulan",
-    cta: "Mulai dengan Studio",
+    description: "Untuk tim kecil yang ingin ruang kerja bersama.",
+    cta: "Lihat paket",
+    href: "/upgrade",
     featured: false,
+    status: "Segera hadir",
     features: [
-      "60.000 kredit setiap bulan",
-      "Semua fitur di Pro",
-      "Hingga 5 anggota ruang kerja",
-      "Riwayat dan template bersama",
-      "Kontrol penggunaan dan biaya",
+      "Semua fitur Pro",
+      "Beberapa anggota",
+      "Pengaturan tim",
       "Dukungan prioritas",
     ],
   },
@@ -57,96 +57,66 @@ const plans = [
 
 export function Pricing() {
   return (
-    <section
-      id="pricing"
-      className="relative scroll-mt-24 border-t border-white/[0.05] bg-white/[0.012] py-20 sm:py-28"
-    >
-      <div className="mx-auto w-full max-w-[1180px] px-5 sm:px-8">
-        <SectionHeading
-          eyebrow="Harga"
-          title={
-            <>
-              Paket sederhana. <span className="text-gradient">Tanpa kejutan.</span>
-            </>
-          }
-          description="Mulai gratis dan tingkatkan saat SakuMind AI sudah membantu pekerjaan Anda. Bisa berhenti kapan saja, riwayat tetap aman."
-        />
+    <section id="harga" className="border-b border-line bg-surface py-20 sm:py-24">
+      <div className="mx-auto w-full max-w-[1200px] px-4 sm:px-6">
+        <div className="max-w-2xl">
+          <p className="text-sm font-medium text-accent">Harga</p>
+          <h2 className="mt-3 text-[30px] font-semibold leading-[1.15] tracking-[-0.03em] text-ink sm:text-[38px]">
+            Mulai gratis. Paket berbayar menyusul.
+          </h2>
+          <p className="mt-4 text-base leading-7 text-muted">
+            Anda bisa memakai paket gratis sekarang. Paket berbayar sedang disiapkan dan belum bisa dibeli di aplikasi.
+          </p>
+        </div>
 
-        <div className="mt-12 grid items-start gap-4 lg:grid-cols-3">
+        <div className="mt-10 grid gap-4 lg:grid-cols-3">
           {plans.map((plan) => (
             <div
               key={plan.name}
               className={cn(
-                "relative flex h-full flex-col overflow-hidden rounded-2xl p-6 transition-colors sm:p-7",
-                plan.featured
-                  ? "gradient-border shadow-[0_30px_80px_-40px_rgba(139,92,246,0.55)]"
-                  : "border border-white/[0.07] bg-surface/60 hover:border-white/[0.13]",
+                "rounded-lg border bg-canvas p-6",
+                plan.featured ? "border-accent" : "border-line",
               )}
             >
-              {plan.featured ? (
-                <>
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-20 left-1/2 h-40 w-64 -translate-x-1/2 rounded-full bg-violet/25 blur-[70px]"
-                  />
-                  <Badge className="absolute top-5 right-5" variant="default">
-                    <Sparkles className="size-2.5" />
-                    Paling populer
-                  </Badge>
-                </>
-              ) : null}
-
-              <div className="relative">
-                <h3 className="text-[15px] font-semibold text-ink">{plan.name}</h3>
-                <p className="mt-2 max-w-[240px] text-[12.5px] leading-relaxed text-muted">
-                  {plan.description}
-                </p>
-
-                <div className="mt-6 flex items-end gap-1.5">
-                  <span className="mb-1 text-lg text-muted">$</span>
-                  <span className="text-[44px] leading-none font-semibold tracking-[-0.05em] text-ink">
-                    {plan.price}
-                  </span>
-                  <span className="mb-1.5 text-[11px] text-faint">{plan.period}</span>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-ink">{plan.name}</h3>
+                  <p className="mt-2 text-sm leading-6 text-muted">{plan.description}</p>
                 </div>
-
-                <Link
-                  href="/register"
-                  className={cn(
-                    buttonVariants({ variant: plan.featured ? "primary" : "secondary", size: "md" }),
-                    "mt-6 w-full",
-                  )}
-                >
-                  {plan.cta}
-                  <ArrowRight className="size-3.5" />
-                </Link>
-
-                <ul className="mt-7 space-y-3 border-t border-white/[0.06] pt-6">
-                  {plan.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-2.5 text-[12.5px] text-muted">
-                      <span
-                        className={cn(
-                          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
-                          plan.featured
-                            ? "border-violet/30 bg-violet/15 text-violet-soft"
-                            : "border-white/10 bg-white/[0.04] text-muted",
-                        )}
-                      >
-                        <Check className="size-2.5" />
-                      </span>
-                      {feature}
-                    </li>
-                  ))}
-                </ul>
+                {plan.status ? (
+                  <span className="shrink-0 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-muted">
+                    {plan.status}
+                  </span>
+                ) : null}
               </div>
+
+              <div className="mt-6 flex items-end gap-2">
+                <span className="text-4xl font-semibold tracking-[-0.03em] text-ink">{plan.price}</span>
+                <span className="pb-1 text-sm text-muted">{plan.period}</span>
+              </div>
+
+              <Link
+                href={plan.href}
+                className={cn(
+                  buttonVariants({ variant: plan.featured ? "primary" : "secondary", size: "md" }),
+                  "mt-6 w-full",
+                )}
+              >
+                {plan.cta}
+              </Link>
+
+              <ul className="mt-6 space-y-3 border-t border-line pt-5">
+                {plan.features.map((feature) => (
+                  <li key={feature} className="flex items-start gap-2.5 text-sm text-muted">
+                    <Check className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={1.8} />
+                    <span>{feature}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ))}
         </div>
-
-        <p className="mt-6 text-center text-[11px] text-faint">
-          Harga dalam Dolar AS. Pajak dapat berlaku. Pembelian paket berbayar
-          belum tersedia pada tahap ini.
-        </p>
+        <p className="mt-4 text-sm text-faint">Harga ditampilkan dalam Rupiah dan dapat berubah saat paket berbayar diluncurkan.</p>
       </div>
     </section>
   );

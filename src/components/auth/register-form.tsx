@@ -3,19 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import {
-  AlertCircle,
-  ArrowRight,
-  Check,
-  Eye,
-  EyeOff,
-  Info,
-  Loader2,
-  Lock,
-  Mail,
-  MailCheck,
-  User,
-} from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Eye, EyeOff, Info, Loader2, Lock, Mail, MailCheck, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,31 +12,15 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { cn } from "@/lib/utils";
 
 const strengthLabels = ["Terlalu pendek", "Cukup", "Baik", "Kuat"];
-const strengthColors = [
-  "bg-red-400/70",
-  "bg-amber-400/80",
-  "bg-blue-400/80",
-  "bg-emerald-400/90",
-];
+const strengthColors = ["bg-red-400", "bg-amber-400", "bg-sky-500", "bg-emerald-500"];
 
 function friendlyError(message: string) {
   const normalized = message.toLowerCase();
-
-  if (normalized.includes("already registered")) {
-    return "Akun dengan email ini sudah ada. Coba masuk saja.";
-  }
-  if (normalized.includes("password should be")) {
-    return "Gunakan kata sandi yang lebih kuat, minimal 8 karakter.";
-  }
-  if (normalized.includes("unable to validate email")) {
-    return "Alamat email tersebut terlihat tidak valid.";
-  }
-  if (normalized.includes("signups not allowed")) {
-    return "Pendaftaran dinonaktifkan di pengaturan proyek Supabase Anda.";
-  }
-  if (normalized.includes("rate limit") || normalized.includes("too many")) {
-    return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.";
-  }
+  if (normalized.includes("already registered")) return "Akun dengan email ini sudah ada. Coba masuk.";
+  if (normalized.includes("password should be")) return "Gunakan kata sandi yang lebih kuat, minimal 8 karakter.";
+  if (normalized.includes("unable to validate email")) return "Alamat email tersebut terlihat tidak valid.";
+  if (normalized.includes("signups not allowed")) return "Pendaftaran sedang tidak tersedia.";
+  if (normalized.includes("rate limit") || normalized.includes("too many")) return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.";
   return message;
 }
 
@@ -74,92 +46,57 @@ export function RegisterForm() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-
     const formData = new FormData(event.currentTarget);
     const name = String(formData.get("name") ?? "").trim();
     const email = String(formData.get("email") ?? "").trim();
     const terms = formData.get("terms");
-
     if (!terms) {
-      setError("Harap setujui Syarat Layanan dan Kebijakan Privasi.");
+      setError("Harap setujui Ketentuan Layanan dan Kebijakan Privasi.");
       return;
     }
-
     const supabase = createSupabaseBrowserClient();
     if (!supabase) {
-      setError(
-        "Supabase belum dikonfigurasi. Tambahkan URL proyek dan kunci publik ke .env.local, lalu jalankan ulang server.",
-      );
+      setError("Layanan pendaftaran belum dikonfigurasi. Coba lagi nanti.");
       return;
     }
-
     setLoading(true);
     const { data, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
-      options: {
-        data: { full_name: name },
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
-      },
+      options: { data: { full_name: name }, emailRedirectTo: `${window.location.origin}/auth/callback` },
     });
     setLoading(false);
-
     if (signUpError) {
       setError(friendlyError(signUpError.message));
       return;
     }
-
     if (data.session) {
       router.replace("/dashboard");
       router.refresh();
       return;
     }
-
     setConfirmationEmail(email);
   }
 
   if (confirmationEmail) {
     return (
       <div>
-        <p className="text-[11px] font-medium tracking-[0.16em] text-violet-soft/80 uppercase">
-          Pengaturan email perlu diubah
+        <p className="text-sm font-medium text-accent">Konfirmasi email</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink">Periksa email Anda</h1>
+        <p className="mt-2 text-sm leading-6 text-muted">
+          Kami mengirim tautan konfirmasi ke <span className="font-medium text-ink">{confirmationEmail}</span>. Buka email tersebut untuk mengaktifkan akun.
         </p>
-        <h1 className="mt-3 text-[30px] leading-tight font-semibold tracking-[-0.04em] text-ink">
-          Akun dibuat, tapi butuh konfirmasi
-        </h1>
-        <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
-          Supabase proyek ini masih mewajibkan konfirmasi email, jadi akun belum bisa
-          langsung dipakai masuk.
-        </p>
-
-        <div className="mt-7 rounded-2xl border border-amber-400/20 bg-amber-400/[0.05] p-5">
-          <span className="flex size-11 items-center justify-center rounded-xl border border-amber-400/25 bg-amber-400/10 text-amber-200">
+        <div className="mt-7 rounded-lg border border-line bg-surface p-5">
+          <span className="flex size-10 items-center justify-center rounded-lg bg-surface-2 text-accent">
             <MailCheck className="size-5" />
           </span>
-          <p className="mt-3 text-[13px] font-medium text-ink">Agar bisa langsung masuk setelah daftar</p>
-          <ol className="mt-2 space-y-1.5 text-[11.5px] leading-relaxed text-muted">
-            <li>1. Buka Supabase Dashboard → Authentication → Sign In / Providers → Email.</li>
-            <li>2. Matikan opsi <span className="font-medium text-ink">Confirm email</span>.</li>
-            <li>3. Simpan, lalu daftar lagi dengan email ini (atau hapus user uji di dashboard).</li>
-          </ol>
-          <p className="mt-3 text-[10.5px] leading-relaxed text-faint">
-            Akun yang baru dibuat: <span className="font-medium text-ink">{confirmationEmail}</span>.
-            Ini pengaturan proyek Supabase, bukan sesuatu yang bisa diubah dari kode aplikasi.
-          </p>
-
-          <div className="mt-5 space-y-2.5">
-            <Link
-              href="/login"
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-linear-to-b from-violet-500 to-violet-700 text-sm font-medium text-white shadow-[0_1px_0_0_rgba(255,255,255,0.18)_inset] transition-all hover:from-violet-400 hover:to-violet-600"
-            >
+          <p className="mt-4 text-sm leading-6 text-muted">Jika email tidak ditemukan, periksa folder spam. Setelah konfirmasi, Anda bisa masuk.</p>
+          <div className="mt-5 flex flex-col gap-3">
+            <Link href="/login" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-white hover:bg-accent-ink">
               Ke halaman masuk
               <ArrowRight className="size-4" />
             </Link>
-            <button
-              type="button"
-              onClick={() => setConfirmationEmail(null)}
-              className="text-[11.5px] font-medium text-faint transition-colors hover:text-muted"
-            >
+            <button type="button" onClick={() => setConfirmationEmail(null)} className="text-sm text-muted hover:text-ink">
               Gunakan email lain
             </button>
           </div>
@@ -170,43 +107,23 @@ export function RegisterForm() {
 
   return (
     <div>
-      <p className="text-[11px] font-medium tracking-[0.16em] text-violet-soft/80 uppercase">
-        Mulai sekarang
-      </p>
-      <h1 className="mt-3 text-[30px] leading-tight font-semibold tracking-[-0.04em] text-ink">
-        Buat ruang kerja Anda
-      </h1>
-      <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
-        Gratis selamanya, dengan 2.000 kredit setiap 24 jam. Tanpa kartu kredit.
-      </p>
+      <p className="text-sm font-medium text-accent">Mulai gratis</p>
+      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink">Buat akun SakuMind AI</h1>
+      <p className="mt-2 text-sm leading-6 text-muted">Gratis. Tanpa kartu kredit. 2.000 kredit setiap 24 jam.</p>
 
       {!isSupabaseConfigured ? (
-        <div
-          role="status"
-          className="mt-5 flex items-start gap-2.5 rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-3 text-[11.5px] leading-relaxed text-amber-200"
-        >
-          <Info className="mt-0.5 size-3.5 shrink-0" />
-          Supabase belum dikonfigurasi. Tambahkan{" "}
-          <code className="font-mono text-[10.5px]">NEXT_PUBLIC_SUPABASE_URL</code> dan{" "}
-          <code className="font-mono text-[10.5px]">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> ke{" "}
-          <code className="font-mono text-[10.5px]">.env.local</code>, lalu jalankan ulang
-          server.
+        <div role="status" className="mt-5 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          <Info className="mt-0.5 size-4 shrink-0" />
+          Layanan pendaftaran belum dikonfigurasi pada environment ini.
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="mt-7 space-y-4.5">
+      <form onSubmit={handleSubmit} className="mt-8 space-y-4">
         <div className="space-y-2">
           <Label htmlFor="name">Nama lengkap</Label>
           <div className="relative">
             <User className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
-            <Input
-              id="name"
-              name="name"
-              autoComplete="name"
-              placeholder="Nama Anda"
-              required
-              className="pl-10"
-            />
+            <Input id="name" name="name" autoComplete="name" placeholder="Nama Anda" required className="pl-10" />
           </div>
         </div>
 
@@ -214,15 +131,7 @@ export function RegisterForm() {
           <Label htmlFor="email">Alamat email</Label>
           <div className="relative">
             <Mail className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              placeholder="anda@email.com"
-              required
-              className="pl-10"
-            />
+            <Input id="email" name="email" type="email" autoComplete="email" placeholder="nama@email.com" required className="pl-10" />
           </div>
         </div>
 
@@ -245,92 +154,51 @@ export function RegisterForm() {
             <button
               type="button"
               onClick={() => setShowPassword((value) => !value)}
-              className="absolute top-1/2 right-3 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-faint transition-colors hover:text-ink"
+              className="absolute top-1/2 right-3 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-faint hover:bg-surface-2 hover:text-ink"
               aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
             >
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
           </div>
-
           {password ? (
             <div className="pt-1">
-              <div className="flex gap-1">
+              <div className="flex gap-1" aria-hidden="true">
                 {Array.from({ length: 4 }).map((_, index) => (
-                  <span
-                    key={index}
-                    className={cn(
-                      "h-1 flex-1 rounded-full transition-colors",
-                      index < score ? strengthColors[score - 1] : "bg-white/[0.08]",
-                    )}
-                  />
+                  <span key={index} className={cn("h-1 flex-1 rounded-full", index < score ? strengthColors[score - 1] : "bg-[#e7e5e0]")} />
                 ))}
               </div>
-              <p className="mt-1.5 flex items-center gap-1.5 text-[10px] text-faint">
-                <Check className="size-2.5 text-emerald-300" />
-                {strengthLabels[Math.max(0, score - 1)]}
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
+                <Check className="size-3 text-emerald-600" />
+                Kekuatan kata sandi: {strengthLabels[Math.max(0, score - 1)]}
               </p>
             </div>
           ) : null}
         </div>
 
-        <label className="flex cursor-pointer items-start gap-2.5 pt-1 text-[12px] leading-relaxed text-muted">
-          <input
-            type="checkbox"
-            name="terms"
-            required
-            className="mt-0.5 size-4 shrink-0 rounded border-white/20 bg-white/[0.05] accent-violet-600"
-          />
+        <label className="flex cursor-pointer items-start gap-2.5 pt-1 text-sm leading-6 text-muted">
+          <input type="checkbox" name="terms" required className="mt-1 size-4 shrink-0 rounded border-line-strong accent-[#0f766e]" />
           <span>
             Saya menyetujui{" "}
-            <Link href="/help" className="text-ink underline underline-offset-2 hover:text-violet-soft">
-              Syarat Layanan
-            </Link>{" "}
+            <Link href="/terms" className="text-accent underline-offset-4 hover:underline">Ketentuan Layanan</Link>{" "}
             dan{" "}
-            <Link href="/help" className="text-ink underline underline-offset-2 hover:text-violet-soft">
-              Kebijakan Privasi
-            </Link>
-            .
+            <Link href="/privacy" className="text-accent underline-offset-4 hover:underline">Kebijakan Privasi</Link>.
           </span>
         </label>
 
         {error ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-red-400/20 bg-red-400/[0.06] p-3 text-[11.5px] leading-relaxed text-red-200"
-          >
-            <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+          <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
             {error}
           </div>
         ) : null}
 
         <Button type="submit" size="lg" className="w-full" disabled={loading}>
-          {loading ? (
-            <>
-              Membuat akun
-              <Loader2 className="size-4 animate-spin" />
-            </>
-          ) : (
-            <>
-              Buat akun gratis
-              <ArrowRight className="size-4" />
-            </>
-          )}
+          {loading ? (<><span>Membuat akun</span><Loader2 className="size-4 animate-spin" /></>) : (<><span>Buat akun gratis</span><ArrowRight className="size-4" /></>)}
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-[13px] text-muted">
-        Sudah punya akun?{" "}
-        <Link
-          href="/login"
-          className="font-medium text-ink underline-offset-4 transition-colors hover:text-violet-soft hover:underline"
-        >
-          Masuk
-        </Link>
-      </p>
-
-      <p className="mt-6 text-center text-[10.5px] leading-relaxed text-faint">
-        Dengan membuat akun, Anda menyetujui kebijakan penggunaan yang wajar.
-        Karya Anda tetap pribadi dan tidak dipakai untuk melatih model publik.
+      <p className="mt-6 text-sm text-muted">
+        Sudah punya akun? <Link href="/login" className="font-medium text-accent hover:text-accent-ink">Masuk</Link>
       </p>
     </div>
   );
